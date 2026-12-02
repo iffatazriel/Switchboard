@@ -81,6 +81,7 @@ export interface Skill {
   name: string;
   description: string;
   content: string;
+  sourceRepo: string;
   enabled: boolean;
   createdAt: string;
 }
@@ -93,6 +94,7 @@ export interface McpServer {
   args: string[];
   url: string;
   env: Record<string, string>;
+  sourceRepo: string;
   enabled: boolean;
   createdAt: string;
 }

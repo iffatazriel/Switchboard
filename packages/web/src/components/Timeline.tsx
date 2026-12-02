@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, FileText, Layers, Plug, Search, Terminal as TerminalIcon } from 'lucide-react';
 import type { AgentConfig, Message, ToolStep } from '../types';
 import { AgentLogo } from './AgentLogo';
+import { MarkdownContent } from './MarkdownContent';
 
 interface TimelineProps {
   messages: Message[];
@@ -181,9 +182,7 @@ export const Timeline: React.FC<TimelineProps> = ({ messages, agents, viewMode, 
                   ))}
                 </div>
               )}
-              <div className="text-[14px] leading-[1.68] text-[#D8D8D8] whitespace-pre-wrap break-words">
-                {m.content}
-              </div>
+              <MarkdownContent content={m.content} />
             </div>
           );
         })}
@@ -204,11 +203,7 @@ export const Timeline: React.FC<TimelineProps> = ({ messages, agents, viewMode, 
                 ))}
               </div>
             )}
-            {streaming.text && (
-              <div className="text-[14px] leading-[1.68] text-[#D8D8D8] whitespace-pre-wrap break-words">
-                {streaming.text}
-              </div>
-            )}
+            {streaming.text && <MarkdownContent content={streaming.text} />}
           </div>
         )}
       </div>

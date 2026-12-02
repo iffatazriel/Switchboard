@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import type { PlanItem, Workspace } from '../types';
 
 interface WorkbenchProps {
   open: boolean;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
   workspace: Workspace | null;
   sessionId: string | null;
   planItems: PlanItem[];
@@ -15,6 +17,8 @@ type WbTab = 'changes' | 'terminal' | 'files' | 'plan' | 'preview';
 
 export const Workbench: React.FC<WorkbenchProps> = ({
   open,
+  mobileOpen,
+  onCloseMobile,
   workspace,
   sessionId,
   planItems,
@@ -99,15 +103,26 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     onRefreshPlan();
   };
 
-  if (!open) return null;
+  if (!open && !mobileOpen) return null;
 
   const donePlan = planItems.filter((p) => p.done).length;
 
   return (
-    <aside
-      aria-label="Workbench"
-      className="w-[44%] min-w-[340px] max-w-[620px] hidden lg:flex flex-col bg-[#060606] border-l border-[#161616] min-h-0"
-    >
+    <>
+      {mobileOpen && (
+        <div
+          onClick={onCloseMobile}
+          className="fixed inset-0 bg-black/75 z-30 lg:hidden"
+        />
+      )}
+      <aside
+        aria-label="Workbench"
+        className={`bg-[#060606] border-l border-[#161616] min-h-0 flex-col ${
+          mobileOpen
+            ? 'fixed right-0 top-0 bottom-0 z-40 w-[92vw] max-w-[480px] flex lg:static lg:w-[44%] lg:min-w-[340px] lg:max-w-[620px]'
+            : 'hidden lg:flex w-[44%] min-w-[340px] max-w-[620px]'
+        }`}
+      >
       {/* Tabs */}
       <div className="h-[52px] px-3.5 border-b border-[#161616] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto" role="tablist">
@@ -137,17 +152,27 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            refreshGit();
-            refreshFiles();
-          }}
-          aria-label="Muat ulang workspace"
-          className="w-7 h-7 rounded-[6px] grid place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
-        >
-          <RefreshCw size={13} />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              refreshGit();
+              refreshFiles();
+            }}
+            aria-label="Muat ulang workspace"
+            className="w-7 h-7 rounded-[6px] grid place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+          >
+            <RefreshCw size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Tutup Workbench"
+            className="lg:hidden w-7 h-7 rounded-[6px] grid place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+          >
+            <X size={14} />
+          </button>
+        </div>
       </div>
 
       {/* Body */}
@@ -367,5 +392,6 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         )}
       </div>
     </aside>
+    </>
   );
 };

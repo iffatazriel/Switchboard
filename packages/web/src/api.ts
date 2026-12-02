@@ -72,12 +72,22 @@ export const api = {
   listSkills: () => req<Skill[]>('/api/skills'),
   saveSkill: (skill: Partial<Skill> & { slug: string; name: string; content: string }) =>
     req<Skill>('/api/skills', { method: 'POST', body: JSON.stringify(skill) }),
+  importSkillsFromGithub: (url: string) =>
+    req<{ imported: number; skills: Skill[] }>('/api/skills/import-github', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   deleteSkill: (id: string) => req<{ ok: boolean }>(`/api/skills/${id}`, { method: 'DELETE' }),
 
   // MCP
   listMcp: () => req<McpServer[]>('/api/mcp'),
   saveMcp: (mcp: Partial<McpServer> & { name: string; transport: 'stdio' | 'sse' }) =>
     req<McpServer>('/api/mcp', { method: 'POST', body: JSON.stringify(mcp) }),
+  importMcpFromGithub: (url: string) =>
+    req<{ imported: number; servers: McpServer[]; notes: string[] }>('/api/mcp/import-github', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   deleteMcp: (id: string) => req<{ ok: boolean }>(`/api/mcp/${id}`, { method: 'DELETE' }),
 
   // Memory

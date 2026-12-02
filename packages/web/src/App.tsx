@@ -28,6 +28,9 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [wbOpen, setWbOpen] = useState(true);
+  const [mobileWbOpen, setMobileWbOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const [activeSection, setActiveSection] = useState<ActiveSection>('session');
   const [viewMode, setViewMode] = useState<'chat' | 'cli'>('chat');
   const [searchQuery, setSearchQuery] = useState('');
@@ -321,9 +324,40 @@ export function App() {
                 >
                   <Menu size={16} />
                 </button>
-                <h1 className="text-[14px] font-semibold tracking-[-0.015em] truncate">
-                  {activeSession?.title || 'Sesi Baru'}
-                </h1>
+                {editingTitle && activeSession ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const clean = titleDraft.trim();
+                      setEditingTitle(false);
+                      if (!clean || clean === activeSession.title) return;
+                      const updated = await api.updateSession(activeSession.id, { title: clean });
+                      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+                    }}
+                    className="min-w-0"
+                  >
+                    <input
+                      autoFocus
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onBlur={() => setEditingTitle(false)}
+                      className="bg-[#0D0D0D] border border-[#2C2C2C] rounded-[6px] px-2 py-0.5 text-[14px] font-semibold text-[#ECECEC] outline-none w-[220px]"
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    title="Klik untuk ubah judul sesi"
+                    onClick={() => {
+                      if (!activeSession) return;
+                      setTitleDraft(activeSession.title);
+                      setEditingTitle(true);
+                    }}
+                    className="text-[14px] font-semibold tracking-[-0.015em] truncate hover:text-white text-left"
+                  >
+                    {activeSession?.title || 'Sesi Baru'}
+                  </button>
+                )}
                 {activeSession?.branch && (
                   <span className="hidden sm:inline-block font-mono text-[11px] text-[#8E8E8E] px-2 py-0.5 rounded-[5px] bg-[#0D0D0D] border border-[#161616] shrink-0">
                     {activeSession.branch}
@@ -386,9 +420,15 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setWbOpen((o) => !o)}
+                  onClick={() => {
+                    if (window.innerWidth < 1024) {
+                      setMobileWbOpen((o) => !o);
+                    } else {
+                      setWbOpen((o) => !o);
+                    }
+                  }}
                   aria-label="Buka atau tutup Workbench"
-                  className="hidden lg:grid w-[30px] h-[30px] rounded-[7px] place-items-center text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#141414]"
+                  className="grid w-[30px] h-[30px] rounded-[7px] place-items-center text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#141414]"
                 >
                   <PanelRight size={16} />
                 </button>
@@ -426,6 +466,8 @@ export function App() {
 
           <Workbench
             open={wbOpen}
+            mobileOpen={mobileWbOpen}
+            onCloseMobile={() => setMobileWbOpen(false)}
             workspace={activeWorkspace}
             sessionId={activeSession?.id || null}
             planItems={planItems}

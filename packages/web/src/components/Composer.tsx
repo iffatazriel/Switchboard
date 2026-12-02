@@ -49,7 +49,30 @@ export const Composer: React.FC<ComposerProps> = ({
   running,
 }) => {
   const [openMenu, setOpenMenu] = useState<'agent' | 'mcp' | 'skills' | null>(null);
+  const [slashIdx, setSlashIdx] = useState(0);
   const menuWrapRef = useRef<HTMLDivElement>(null);
+
+  // Detect active /slash query at end of prompt
+  const slashMatch = prompt.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
+  const slashQuery = slashMatch ? slashMatch[1].toLowerCase() : null;
+  const slashCandidates =
+    slashQuery !== null
+      ? skills
+          .filter((s) => s.enabled && (s.slug.includes(slashQuery) || s.name.toLowerCase().includes(slashQuery)))
+          .slice(0, 6)
+      : [];
+
+  const applySlashSkill = (skill: Skill) => {
+    const replaced = prompt.replace(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/, (m) => {
+      const lead = m.startsWith(' ') ? ' ' : '';
+      return `${lead}/${skill.slug} `;
+    });
+    onPromptChange(replaced);
+    if (!activeSkillIds.includes(skill.id)) {
+      onToggleSkill(skill.id);
+    }
+    setSlashIdx(0);
+  };
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -82,13 +105,56 @@ export const Composer: React.FC<ComposerProps> = ({
           e.preventDefault();
           if (!running && prompt.trim()) onSubmit();
         }}
-        className="max-w-[680px] mx-auto bg-[#0D0D0D] border border-[#1F1F1F] focus-within:border-[#2C2C2C] rounded-[14px] px-3.5 pt-3 pb-2.5 flex flex-col gap-2.5 transition-colors"
+        className="max-w-[680px] mx-auto bg-[#0D0D0D] border border-[#1F1F1F] focus-within:border-[#2C2C2C] rounded-[14px] px-3.5 pt-3 pb-2.5 flex flex-col gap-2.5 transition-colors relative"
       >
+        {slashCandidates.length > 0 && (
+          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 bg-[#0B0B0B] border border-[#2C2C2C] rounded-[10px] p-1.5 z-50 shadow-[0_14px_36px_rgba(0,0,0,0.8)]">
+            <div className="px-2 py-1 text-[10.5px] text-[#555555]">Pilih skill (Enter / klik):</div>
+            {slashCandidates.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => applySlashSkill(s)}
+                className={`w-full px-2.5 py-1.5 rounded-[7px] flex items-center justify-between gap-2 text-left text-[12.5px] transition-colors ${
+                  idx === slashIdx % slashCandidates.length
+                    ? 'bg-[#141414] text-[#ECECEC]'
+                    : 'text-[#8E8E8E] hover:bg-[#141414] hover:text-[#ECECEC]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono text-[11.5px] text-[#ECECEC]">/{s.slug}</span>
+                  <span className="truncate">{s.name}</span>
+                </span>
+                {s.description && <span className="text-[11px] text-[#555555] truncate max-w-[220px]">{s.description}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           rows={2}
           value={prompt}
-          onChange={(e) => onPromptChange(e.target.value)}
+          onChange={(e) => {
+            onPromptChange(e.target.value);
+            setSlashIdx(0);
+          }}
           onKeyDown={(e) => {
+            if (slashCandidates.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSlashIdx((i) => (i + 1) % slashCandidates.length);
+                return;
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSlashIdx((i) => (i - 1 + slashCandidates.length) % slashCandidates.length);
+                return;
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                applySlashSkill(slashCandidates[slashIdx % slashCandidates.length]);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               if (!running && prompt.trim()) onSubmit();

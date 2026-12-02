@@ -89,6 +89,7 @@ db.exec(`
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL,
+    source_repo TEXT NOT NULL DEFAULT '',
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
@@ -101,6 +102,7 @@ db.exec(`
     args_json TEXT NOT NULL DEFAULT '[]',
     url TEXT NOT NULL DEFAULT '',
     env_json TEXT NOT NULL DEFAULT '{}',
+    source_repo TEXT NOT NULL DEFAULT '',
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
@@ -120,6 +122,18 @@ db.exec(`
     value TEXT NOT NULL
   );
 `);
+
+// Safe migrations for existing SQLite databases
+for (const alter of [
+  "ALTER TABLE skills ADD COLUMN source_repo TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE mcp_servers ADD COLUMN source_repo TEXT NOT NULL DEFAULT ''",
+]) {
+  try {
+    db.exec(alter);
+  } catch {
+    // column already exists
+  }
+}
 
 export function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
@@ -579,31 +593,55 @@ export function listSkills(): Skill[] {
     name: String(r.name),
     description: String(r.description),
     content: String(r.content),
+    sourceRepo: String(r.source_repo || ''),
     enabled: Boolean(r.enabled),
     createdAt: String(r.created_at),
   }));
 }
 
 export function upsertSkill(input: Partial<Skill> & { slug: string; name: string; content: string }): Skill {
-  const id = input.id?.trim() || uid('skill');
   const slug = input.slug
     .trim()
     .toLowerCase()
     .replace(/^\/+/, '')
     .replace(/[^a-z0-9-_]/g, '-');
-  const createdAt = input.createdAt || now();
+  const existingBySlug = db.prepare('SELECT id, created_at FROM skills WHERE slug = ?').get(slug) as
+    | { id: string; created_at: string }
+    | undefined;
+  const id = input.id?.trim() || existingBySlug?.id || uid('skill');
+  const createdAt = input.createdAt || existingBySlug?.created_at || now();
   const enabled = input.enabled ?? true;
+  const sourceRepo = (input.sourceRepo || '').trim();
   db.prepare(`
-    INSERT INTO skills (id, slug, name, description, content, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO skills (id, slug, name, description, content, source_repo, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       slug = excluded.slug,
       name = excluded.name,
       description = excluded.description,
       content = excluded.content,
+      source_repo = excluded.source_repo,
       enabled = excluded.enabled
-  `).run(id, slug, input.name.trim(), (input.description || '').trim(), input.content, enabled ? 1 : 0, createdAt);
-  return { id, slug, name: input.name.trim(), description: (input.description || '').trim(), content: input.content, enabled, createdAt };
+  `).run(
+    id,
+    slug,
+    input.name.trim(),
+    (input.description || '').trim(),
+    input.content,
+    sourceRepo,
+    enabled ? 1 : 0,
+    createdAt
+  );
+  return {
+    id,
+    slug,
+    name: input.name.trim(),
+    description: (input.description || '').trim(),
+    content: input.content,
+    sourceRepo,
+    enabled,
+    createdAt,
+  };
 }
 
 export function deleteSkill(id: string): boolean {
@@ -621,6 +659,7 @@ export function listMcpServers(): McpServer[] {
     args: safeJson<string[]>(r.args_json, []),
     url: String(r.url),
     env: safeJson<Record<string, string>>(r.env_json, {}),
+    sourceRepo: String(r.source_repo || ''),
     enabled: Boolean(r.enabled),
     createdAt: String(r.created_at),
   }));
@@ -638,12 +677,13 @@ export function upsertMcpServer(input: Partial<McpServer> & { name: string; tran
     args: input.args ?? [],
     url: (input.url || '').trim(),
     env: input.env ?? {},
+    sourceRepo: (input.sourceRepo || '').trim(),
     enabled,
     createdAt,
   };
   db.prepare(`
-    INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, source_repo, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       transport = excluded.transport,
@@ -651,6 +691,7 @@ export function upsertMcpServer(input: Partial<McpServer> & { name: string; tran
       args_json = excluded.args_json,
       url = excluded.url,
       env_json = excluded.env_json,
+      source_repo = excluded.source_repo,
       enabled = excluded.enabled
   `).run(
     item.id,
@@ -660,6 +701,7 @@ export function upsertMcpServer(input: Partial<McpServer> & { name: string; tran
     JSON.stringify(item.args),
     item.url,
     JSON.stringify(item.env),
+    item.sourceRepo,
     item.enabled ? 1 : 0,
     item.createdAt
   );

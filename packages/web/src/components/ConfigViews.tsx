@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ExternalLink, FolderOpen, GitBranch, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import type { ActiveSection, AgentConfig, McpServer, MemoryEntry, Skill, Workspace } from '../types';
 import { AgentLogo } from './AgentLogo';
@@ -30,20 +30,32 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
   memories,
   onRefreshAll,
 }) => {
-  // Skills form
+  // Skills form + GitHub import
+  const [editingSkillId, setEditingSkillId] = useState<string | null>(null);
   const [skillSlug, setSkillSlug] = useState('');
   const [skillName, setSkillName] = useState('');
   const [skillDesc, setSkillDesc] = useState('');
   const [skillContent, setSkillContent] = useState('');
+  const [skillSourceRepo, setSkillSourceRepo] = useState('');
+  const [skillGhUrl, setSkillGhUrl] = useState('');
+  const [skillImporting, setSkillImporting] = useState(false);
+  const [skillFeedback, setSkillFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // MCP form
+  // MCP form + GitHub import
+  const [editingMcpId, setEditingMcpId] = useState<string | null>(null);
   const [mcpName, setMcpName] = useState('');
   const [mcpTransport, setMcpTransport] = useState<'stdio' | 'sse'>('stdio');
   const [mcpCmd, setMcpCmd] = useState('');
   const [mcpArgs, setMcpArgs] = useState('');
   const [mcpUrl, setMcpUrl] = useState('');
+  const [mcpEnvText, setMcpEnvText] = useState('');
+  const [mcpSourceRepo, setMcpSourceRepo] = useState('');
+  const [mcpGhUrl, setMcpGhUrl] = useState('');
+  const [mcpImporting, setMcpImporting] = useState(false);
+  const [mcpFeedback, setMcpFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Memory form
+  const [editingMemId, setEditingMemId] = useState<string | null>(null);
   const [memTitle, setMemTitle] = useState('');
   const [memScope, setMemScope] = useState<'global' | 'workspace'>('workspace');
   const [memTags, setMemTags] = useState('');
@@ -98,28 +110,113 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
             <div>
               <h1 className="text-[18px] font-semibold tracking-[-0.02em]">Skills &amp; Slash Commands</h1>
               <p className="text-[13px] text-[#8E8E8E] mt-1">
-                Simpan instruksi berulang sekali, lalu aktifkan di composer atau panggil dengan <code>/slug</code> di agent mana saja.
+                Import langsung dari link repo GitHub (auto-detect <code>SKILL.md</code>) atau tulis manual, lalu panggil dengan <code>/slug</code> di agent mana saja.
               </p>
             </div>
 
+            {/* GitHub Repo Importer for Skills */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!skillGhUrl.trim() || skillImporting) return;
+                setSkillImporting(true);
+                setSkillFeedback(null);
+                try {
+                  const res = await api.importSkillsFromGithub(skillGhUrl.trim());
+                  setSkillGhUrl('');
+                  setSkillFeedback({
+                    ok: true,
+                    text: `Berhasil impor ${res.imported} skill dari GitHub: ${res.skills.map((x) => `/${x.slug}`).join(', ')}`,
+                  });
+                  await onRefreshAll();
+                } catch (err) {
+                  setSkillFeedback({
+                    ok: false,
+                    text: err instanceof Error ? err.message : 'Gagal impor skill dari GitHub',
+                  });
+                } finally {
+                  setSkillImporting(false);
+                }
+              }}
+              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-2.5"
+            >
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#ECECEC]">
+                <GitBranch size={14} className="text-[#8E8E8E]" />
+                <span>Import Skill dari Repo GitHub</span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  className={`${inputCls} font-mono flex-1`}
+                  value={skillGhUrl}
+                  onChange={(e) => setSkillGhUrl(e.target.value)}
+                  placeholder="https://github.com/owner/repo atau owner/repo (atau link file SKILL.md)"
+                />
+                <button
+                  type="submit"
+                  disabled={skillImporting || !skillGhUrl.trim()}
+                  className="h-[38px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-40 shrink-0"
+                >
+                  {skillImporting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  <span>{skillImporting ? 'Mengimpor...' : 'Import GitHub'}</span>
+                </button>
+              </div>
+              {skillFeedback && (
+                <div
+                  className={`text-[12px] font-mono px-2.5 py-1.5 rounded-[6px] border ${
+                    skillFeedback.ok
+                      ? 'bg-[#060606] border-[#1F1F1F] text-[#ECECEC]'
+                      : 'bg-[#120808] border-[#3A1A1A] text-[#F2A7A7]'
+                  }`}
+                >
+                  {skillFeedback.text}
+                </div>
+              )}
+            </form>
+
+            {/* Manual / Edit Skill Form */}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!skillSlug.trim() || !skillName.trim() || !skillContent.trim()) return;
                 await api.saveSkill({
+                  id: editingSkillId || undefined,
                   slug: skillSlug,
                   name: skillName,
                   description: skillDesc,
                   content: skillContent,
+                  sourceRepo: skillSourceRepo,
                 });
+                setEditingSkillId(null);
                 setSkillSlug('');
                 setSkillName('');
                 setSkillDesc('');
                 setSkillContent('');
+                setSkillSourceRepo('');
                 await onRefreshAll();
               }}
-              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
+              className="p-4 rounded-[12px] bg-[#060606] border border-[#161616] flex flex-col gap-3"
             >
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] font-semibold text-[#8E8E8E]">
+                  {editingSkillId ? 'Edit Skill' : 'Atau Tulis Skill Manual'}
+                </span>
+                {editingSkillId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSkillId(null);
+                      setSkillSlug('');
+                      setSkillName('');
+                      setSkillDesc('');
+                      setSkillContent('');
+                      setSkillSourceRepo('');
+                    }}
+                    className="text-[12px] text-[#8E8E8E] hover:text-[#ECECEC]"
+                  >
+                    Batal edit
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   className={inputCls}
@@ -150,9 +247,9 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                  className="h-[34px] px-4 rounded-[7px] bg-[#141414] border border-[#2C2C2C] text-[#ECECEC] text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#1A1A1A]"
                 >
-                  <Plus size={14} /> Simpan Skill
+                  <Plus size={14} /> {editingSkillId ? 'Update Skill' : 'Simpan Skill'}
                 </button>
               </div>
             </form>
@@ -160,35 +257,95 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
             <div className="flex flex-col gap-2">
               {skills.length === 0 ? (
                 <div className="p-8 rounded-[10px] border border-dashed border-[#1F1F1F] text-center text-[13px] text-[#555555]">
-                  Belum ada skill tersimpan. Buat skill pertama di form atas.
+                  Belum ada skill tersimpan. Paste link repo GitHub di atas atau buat manual.
                 </div>
               ) : (
                 skills.map((s) => (
                   <div
                     key={s.id}
-                    className="p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-start justify-between gap-4"
+                    className={`p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-start justify-between gap-4 transition-opacity ${
+                      s.enabled ? '' : 'opacity-50'
+                    }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-[12px] px-1.5 py-0.5 rounded bg-[#141414] border border-[#1F1F1F] text-[#ECECEC]">
                           /{s.slug}
                         </span>
                         <span className="text-[13.5px] font-semibold text-[#ECECEC]">{s.name}</span>
+                        {s.sourceRepo && (
+                          <a
+                            href={s.sourceRepo}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] text-[#8E8E8E] hover:text-[#ECECEC] px-1.5 py-0.5 rounded bg-[#0D0D0D] border border-[#161616]"
+                          >
+                            <span>{s.sourceRepo.replace(/^https?:\/\/github\.com\//, '')}</span>
+                            <ExternalLink size={10} />
+                          </a>
+                        )}
                       </div>
                       {s.description && <p className="text-[12.5px] text-[#8E8E8E]">{s.description}</p>}
-                      <pre className="text-[12px] font-mono text-[#8E8E8E] whitespace-pre-wrap pt-1">{s.content}</pre>
+                      <pre className="text-[12px] font-mono text-[#8E8E8E] whitespace-pre-wrap pt-1 max-h-[160px] overflow-y-auto">
+                        {s.content}
+                      </pre>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.deleteSkill(s.id);
-                        await onRefreshAll();
-                      }}
-                      aria-label={`Hapus skill ${s.name}`}
-                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.saveSkill({ ...s, enabled: !s.enabled });
+                          await onRefreshAll();
+                        }}
+                        className="h-[28px] px-2 rounded-[6px] bg-[#0D0D0D] border border-[#1F1F1F] text-[11px] text-[#8E8E8E] hover:text-[#ECECEC]"
+                      >
+                        {s.enabled ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                      {s.sourceRepo && (
+                        <button
+                          type="button"
+                          title="Sync ulang dari GitHub"
+                          onClick={async () => {
+                            setSkillImporting(true);
+                            try {
+                              await api.importSkillsFromGithub(s.sourceRepo);
+                              await onRefreshAll();
+                            } finally {
+                              setSkillImporting(false);
+                            }
+                          }}
+                          className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Edit skill ${s.name}`}
+                        onClick={() => {
+                          setEditingSkillId(s.id);
+                          setSkillSlug(s.slug);
+                          setSkillName(s.name);
+                          setSkillDesc(s.description);
+                          setSkillContent(s.content);
+                          setSkillSourceRepo(s.sourceRepo);
+                        }}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteSkill(s.id);
+                          await onRefreshAll();
+                        }}
+                        aria-label={`Hapus skill ${s.name}`}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -201,29 +358,124 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
             <div>
               <h1 className="text-[18px] font-semibold tracking-[-0.02em]">MCP Servers</h1>
               <p className="text-[13px] text-[#8E8E8E] mt-1">
-                Daftarkan server Model Context Protocol (stdio atau SSE), lalu nyalakan atau matikan per sesi langsung dari composer.
+                Tempel link repo GitHub MCP server untuk auto-detect konfigurasi (<code>mcpServers</code>, <code>package.json</code>, <code>pyproject.toml</code>), atau tambah manual.
               </p>
             </div>
 
+            {/* GitHub Repo Importer for MCP */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!mcpGhUrl.trim() || mcpImporting) return;
+                setMcpImporting(true);
+                setMcpFeedback(null);
+                try {
+                  const res = await api.importMcpFromGithub(mcpGhUrl.trim());
+                  setMcpGhUrl('');
+                  setMcpFeedback({
+                    ok: true,
+                    text: `Berhasil impor ${res.imported} MCP (${res.servers.map((s) => s.name).join(', ')}). ${res.notes[0] || ''}`,
+                  });
+                  await onRefreshAll();
+                } catch (err) {
+                  setMcpFeedback({
+                    ok: false,
+                    text: err instanceof Error ? err.message : 'Gagal impor MCP dari GitHub',
+                  });
+                } finally {
+                  setMcpImporting(false);
+                }
+              }}
+              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-2.5"
+            >
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#ECECEC]">
+                <GitBranch size={14} className="text-[#8E8E8E]" />
+                <span>Import MCP Server dari Repo GitHub</span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  className={`${inputCls} font-mono flex-1`}
+                  value={mcpGhUrl}
+                  onChange={(e) => setMcpGhUrl(e.target.value)}
+                  placeholder="https://github.com/owner/mcp-repo (atau subpath /tree/main/src/...)"
+                />
+                <button
+                  type="submit"
+                  disabled={mcpImporting || !mcpGhUrl.trim()}
+                  className="h-[38px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-40 shrink-0"
+                >
+                  {mcpImporting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  <span>{mcpImporting ? 'Mengimpor...' : 'Import GitHub'}</span>
+                </button>
+              </div>
+              {mcpFeedback && (
+                <div
+                  className={`text-[12px] font-mono px-2.5 py-1.5 rounded-[6px] border ${
+                    mcpFeedback.ok
+                      ? 'bg-[#060606] border-[#1F1F1F] text-[#ECECEC]'
+                      : 'bg-[#120808] border-[#3A1A1A] text-[#F2A7A7]'
+                  }`}
+                >
+                  {mcpFeedback.text}
+                </div>
+              )}
+            </form>
+
+            {/* Manual / Edit MCP Form */}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!mcpName.trim()) return;
+                const envObj: Record<string, string> = {};
+                for (const line of mcpEnvText.split(/\r?\n/)) {
+                  const idx = line.indexOf('=');
+                  if (idx > 0) {
+                    envObj[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+                  }
+                }
                 await api.saveMcp({
+                  id: editingMcpId || undefined,
                   name: mcpName,
                   transport: mcpTransport,
                   command: mcpCmd,
                   args: mcpArgs.trim() ? mcpArgs.trim().split(/\s+/) : [],
                   url: mcpUrl,
+                  env: envObj,
+                  sourceRepo: mcpSourceRepo,
                 });
+                setEditingMcpId(null);
                 setMcpName('');
                 setMcpCmd('');
                 setMcpArgs('');
                 setMcpUrl('');
+                setMcpEnvText('');
+                setMcpSourceRepo('');
                 await onRefreshAll();
               }}
-              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
+              className="p-4 rounded-[12px] bg-[#060606] border border-[#161616] flex flex-col gap-3"
             >
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] font-semibold text-[#8E8E8E]">
+                  {editingMcpId ? 'Edit MCP Server' : 'Atau Tambah MCP Manual'}
+                </span>
+                {editingMcpId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMcpId(null);
+                      setMcpName('');
+                      setMcpCmd('');
+                      setMcpArgs('');
+                      setMcpUrl('');
+                      setMcpEnvText('');
+                      setMcpSourceRepo('');
+                    }}
+                    className="text-[12px] text-[#8E8E8E] hover:text-[#ECECEC]"
+                  >
+                    Batal edit
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   className={inputCls}
@@ -271,12 +523,20 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                 />
               )}
 
+              <textarea
+                rows={2}
+                className={`${inputCls} font-mono text-[12px] resize-y`}
+                value={mcpEnvText}
+                onChange={(e) => setMcpEnvText(e.target.value)}
+                placeholder="Env vars opsional (KEY=VALUE per baris, misal: GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...)"
+              />
+
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                  className="h-[34px] px-4 rounded-[7px] bg-[#141414] border border-[#2C2C2C] text-[#ECECEC] text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#1A1A1A]"
                 >
-                  <Plus size={14} /> Tambah MCP
+                  <Plus size={14} /> {editingMcpId ? 'Update MCP' : 'Tambah MCP'}
                 </button>
               </div>
             </form>
@@ -284,36 +544,87 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
             <div className="flex flex-col gap-2">
               {mcpServers.length === 0 ? (
                 <div className="p-8 rounded-[10px] border border-dashed border-[#1F1F1F] text-center text-[13px] text-[#555555]">
-                  Belum ada MCP server terpasang.
+                  Belum ada MCP server terpasang. Paste link repo GitHub di atas atau tambah manual.
                 </div>
               ) : (
                 mcpServers.map((m) => (
                   <div
                     key={m.id}
-                    className="p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-center justify-between gap-4"
+                    className={`p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-center justify-between gap-4 transition-opacity ${
+                      m.enabled ? '' : 'opacity-50'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[13.5px] font-semibold text-[#ECECEC]">{m.name}</span>
                         <span className="font-mono text-[10.5px] text-[#8E8E8E] px-1.5 py-0.5 rounded bg-[#141414] border border-[#1F1F1F]">
                           {m.transport}
                         </span>
+                        {m.sourceRepo && (
+                          <a
+                            href={m.sourceRepo}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] text-[#8E8E8E] hover:text-[#ECECEC] px-1.5 py-0.5 rounded bg-[#0D0D0D] border border-[#161616]"
+                          >
+                            <span>{m.sourceRepo.replace(/^https?:\/\/github\.com\//, '')}</span>
+                            <ExternalLink size={10} />
+                          </a>
+                        )}
                       </div>
                       <div className="font-mono text-[12px] text-[#8E8E8E] mt-1 truncate">
                         {m.transport === 'stdio' ? `${m.command} ${m.args.join(' ')}` : m.url}
                       </div>
+                      {Object.keys(m.env || {}).length > 0 && (
+                        <div className="font-mono text-[11px] text-[#555555] mt-1">
+                          env: {Object.keys(m.env).join(', ')}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.deleteMcp(m.id);
-                        await onRefreshAll();
-                      }}
-                      aria-label={`Hapus MCP ${m.name}`}
-                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.saveMcp({ ...m, enabled: !m.enabled });
+                          await onRefreshAll();
+                        }}
+                        className="h-[28px] px-2 rounded-[6px] bg-[#0D0D0D] border border-[#1F1F1F] text-[11px] text-[#8E8E8E] hover:text-[#ECECEC]"
+                      >
+                        {m.enabled ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Edit MCP ${m.name}`}
+                        onClick={() => {
+                          setEditingMcpId(m.id);
+                          setMcpName(m.name);
+                          setMcpTransport(m.transport);
+                          setMcpCmd(m.command);
+                          setMcpArgs(m.args.join(' '));
+                          setMcpUrl(m.url);
+                          setMcpEnvText(
+                            Object.entries(m.env || {})
+                              .map(([k, v]) => `${k}=${v}`)
+                              .join('\n')
+                          );
+                          setMcpSourceRepo(m.sourceRepo);
+                        }}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteMcp(m.id);
+                          await onRefreshAll();
+                        }}
+                        aria-label={`Hapus MCP ${m.name}`}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -335,12 +646,14 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                 e.preventDefault();
                 if (!memTitle.trim() || !memContent.trim()) return;
                 await api.saveMemory({
+                  id: editingMemId || undefined,
                   title: memTitle,
                   scope: memScope,
                   workspaceId: memScope === 'workspace' ? activeWorkspace?.id || null : null,
                   tags: memTags,
                   content: memContent,
                 });
+                setEditingMemId(null);
                 setMemTitle('');
                 setMemTags('');
                 setMemContent('');
@@ -348,6 +661,23 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
               }}
               className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
             >
+              {editingMemId && (
+                <div className="flex items-center justify-between text-[12px] text-[#8E8E8E]">
+                  <span>Edit catatan memory</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMemId(null);
+                      setMemTitle('');
+                      setMemTags('');
+                      setMemContent('');
+                    }}
+                    className="hover:text-[#ECECEC]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
                   className={`${inputCls} sm:col-span-2`}
@@ -388,7 +718,7 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                   type="submit"
                   className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
                 >
-                  <Plus size={14} /> Simpan Memory
+                  <Plus size={14} /> {editingMemId ? 'Update Memory' : 'Simpan Memory'}
                 </button>
               </div>
             </form>
@@ -414,17 +744,33 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                       </div>
                       <p className="text-[13px] text-[#8E8E8E] whitespace-pre-wrap">{m.content}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.deleteMemory(m.id);
-                        await onRefreshAll();
-                      }}
-                      aria-label={`Hapus memory ${m.title}`}
-                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Edit memory ${m.title}`}
+                        onClick={() => {
+                          setEditingMemId(m.id);
+                          setMemTitle(m.title);
+                          setMemScope(m.scope);
+                          setMemTags(m.tags);
+                          setMemContent(m.content);
+                        }}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteMemory(m.id);
+                          await onRefreshAll();
+                        }}
+                        aria-label={`Hapus memory ${m.title}`}
+                        className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}

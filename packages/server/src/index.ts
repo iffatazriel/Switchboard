@@ -36,6 +36,7 @@ import {
   upsertSkill,
 } from './db.js';
 import { commitChanges, getCurrentBranch, getGitDiff, getGitStatus, listWorkspaceFiles, readWorkspaceFile } from './git.js';
+import { importMcpFromGithub, importSkillsFromGithub } from './github-import.js';
 import { detectAllAgents } from './adapters/detector.js';
 import { runAgent, type StreamEvent } from './adapters/runner.js';
 
@@ -251,6 +252,26 @@ app.post('/api/skills', async (c) => {
   if (!body.slug || !body.name || !body.content) return c.json({ error: 'slug, name, content wajib diisi' }, 400);
   return c.json(upsertSkill(body));
 });
+app.post('/api/skills/import-github', async (c) => {
+  const { url } = await c.req.json<{ url: string }>();
+  if (!url?.trim()) return c.json({ error: 'Link repo GitHub wajib diisi' }, 400);
+  try {
+    const candidates = await importSkillsFromGithub(url);
+    const saved = candidates.map((item) =>
+      upsertSkill({
+        slug: item.slug,
+        name: item.name,
+        description: item.description,
+        content: item.content,
+        sourceRepo: item.sourceRepo,
+        enabled: true,
+      })
+    );
+    return c.json({ imported: saved.length, skills: saved });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
 app.delete('/api/skills/:id', (c) => c.json({ ok: deleteSkill(c.req.param('id')) }));
 
 // MCP Servers
@@ -259,6 +280,28 @@ app.post('/api/mcp', async (c) => {
   const body = await c.req.json();
   if (!body.name || !body.transport) return c.json({ error: 'name & transport wajib diisi' }, 400);
   return c.json(upsertMcpServer(body));
+});
+app.post('/api/mcp/import-github', async (c) => {
+  const { url } = await c.req.json<{ url: string }>();
+  if (!url?.trim()) return c.json({ error: 'Link repo GitHub wajib diisi' }, 400);
+  try {
+    const candidates = await importMcpFromGithub(url);
+    const saved = candidates.map((item) =>
+      upsertMcpServer({
+        name: item.name,
+        transport: item.transport,
+        command: item.command,
+        args: item.args,
+        url: item.url,
+        env: item.env,
+        sourceRepo: item.sourceRepo,
+        enabled: true,
+      })
+    );
+    return c.json({ imported: saved.length, servers: saved, notes: candidates.map((x) => x.note) });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
 });
 app.delete('/api/mcp/:id', (c) => c.json({ ok: deleteMcpServer(c.req.param('id')) }));
 

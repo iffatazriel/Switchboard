@@ -4,6 +4,7 @@ import { api } from './api';
 import { AgentLogo } from './components/AgentLogo';
 import { Composer } from './components/Composer';
 import { ConfigViews } from './components/ConfigViews';
+import { LandingPage } from './components/LandingPage';
 import { Sidebar } from './components/Sidebar';
 import { Timeline, type PendingApproval } from './components/Timeline';
 import { Workbench } from './components/Workbench';
@@ -26,6 +27,23 @@ import type {
 const PERM_CYCLE: PermissionMode[] = ['ask', 'auto-edit', 'full-auto'];
 
 export function App() {
+  const [route, setRoute] = useState<'landing' | 'app'>(() =>
+    window.location.pathname.startsWith('/app') ? 'app' : 'landing'
+  );
+  const navigate = useCallback((next: 'landing' | 'app') => {
+    setRoute(next);
+    const targetPath = next === 'app' ? '/app' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => setRoute(window.location.pathname.startsWith('/app') ? 'app' : 'landing');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const [daemonOnline, setDaemonOnline] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -301,6 +319,10 @@ export function App() {
     }
   };
 
+  if (route === 'landing') {
+    return <LandingPage onLaunchApp={() => navigate('app')} />;
+  }
+
   return (
     <div className="flex h-dvh bg-black text-[#ECECEC] overflow-hidden">
       <Sidebar
@@ -329,6 +351,7 @@ export function App() {
           setActiveSection('session');
           handleSelectAgent(id);
         }}
+        onOpenLanding={() => navigate('landing')}
         daemonOnline={daemonOnline}
       />
 

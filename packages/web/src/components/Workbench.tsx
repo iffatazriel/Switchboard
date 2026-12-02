@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import type { PlanItem, Workspace } from '../types';
+import { XtermTerminal } from './XtermTerminal';
 
 interface WorkbenchProps {
   open: boolean;
@@ -33,10 +34,6 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState('');
-
-  const [termLog, setTermLog] = useState('');
-  const [termCmd, setTermCmd] = useState('');
-  const [termBusy, setTermBusy] = useState(false);
 
   const [newPlanText, setNewPlanText] = useState('');
   const [previewUrl, setPreviewUrl] = useState('http://localhost:3000');
@@ -76,22 +73,6 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     if (res.ok) {
       setCommitMsg('');
       refreshGit();
-    }
-  };
-
-  const handleExec = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!workspace || !termCmd.trim() || termBusy) return;
-    const cmd = termCmd.trim();
-    setTermCmd('');
-    setTermBusy(true);
-    setTermLog((prev) => `${prev ? prev + '\n\n' : ''}$ ${cmd}`);
-    try {
-      const res = await api.execTerminal(workspace.id, cmd, sessionId);
-      setTermLog((prev) => `${prev}\n${res.output}`);
-      refreshGit();
-    } finally {
-      setTermBusy(false);
     }
   };
 
@@ -249,25 +230,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           </div>
         )}
 
-        {tab === 'terminal' && (
-          <div className="flex-1 bg-black p-4 font-mono text-[12px] leading-relaxed flex flex-col gap-2">
-            <div className="text-[#555555] text-[11px]">{workspace?.path}</div>
-            <pre className="flex-1 whitespace-pre-wrap break-words text-[#CCCCCC] overflow-y-auto">
-              {termLog || 'Jalankan perintah shell lokal di folder workspace ini (misal: git status, ls -la, pnpm test).'}
-            </pre>
-            <form onSubmit={handleExec} className="flex items-center gap-2 border-t border-[#161616] pt-2.5">
-              <span className="text-[#555555]">$</span>
-              <input
-                type="text"
-                value={termCmd}
-                onChange={(e) => setTermCmd(e.target.value)}
-                disabled={termBusy}
-                placeholder="Ketik perintah lalu Enter..."
-                className="flex-1 bg-transparent border-none outline-none text-[#ECECEC] placeholder:text-[#555555]"
-              />
-            </form>
-          </div>
-        )}
+        {tab === 'terminal' && <XtermTerminal workspaceId={workspace?.id} sessionId={sessionId} />}
 
         {tab === 'files' && (
           <div className="flex flex-col flex-1 min-h-0">

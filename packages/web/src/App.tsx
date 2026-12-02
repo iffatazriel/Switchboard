@@ -5,7 +5,7 @@ import { AgentLogo } from './components/AgentLogo';
 import { Composer } from './components/Composer';
 import { ConfigViews } from './components/ConfigViews';
 import { Sidebar } from './components/Sidebar';
-import { Timeline } from './components/Timeline';
+import { Timeline, type PendingApproval } from './components/Timeline';
 import { Workbench } from './components/Workbench';
 import type {
   ActiveSection,
@@ -64,6 +64,7 @@ export function App() {
     steps: ToolStep[];
     cliLog: string;
   } | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null;
   const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0] || null;
@@ -148,8 +149,18 @@ export function App() {
           setStreaming((prev) => (prev ? { ...prev, text: prev.text + data.delta } : prev));
         } else if (data.type === 'cli_chunk') {
           setStreaming((prev) => (prev ? { ...prev, cliLog: prev.cliLog + data.chunk } : prev));
+        } else if (data.type === 'approval_request') {
+          setPendingApproval({
+            approvalId: data.approvalId,
+            toolName: data.toolName,
+            summary: data.summary,
+            args: data.args,
+          });
+        } else if (data.type === 'approval_resolved') {
+          setPendingApproval((prev) => (prev?.approvalId === data.approvalId ? null : prev));
         } else if (data.type === 'done' || data.type === 'error') {
           setStreaming(null);
+          setPendingApproval(null);
         }
       } catch {
         // ignore malformed ws frame
@@ -500,6 +511,11 @@ export function App() {
               agents={agents}
               viewMode={viewMode}
               streaming={streaming}
+              pendingApproval={pendingApproval}
+              onResolveApproval={async (approvalId, approved) => {
+                setPendingApproval(null);
+                await api.resolveApproval(approvalId, approved);
+              }}
               onQuickPrompt={(text) => handleSendPrompt(text)}
             />
 

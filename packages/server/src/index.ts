@@ -48,7 +48,9 @@ import {
 import { importMcpFromGithub, importSkillsFromGithub } from './github-import.js';
 import { detectAllAgents } from './adapters/detector.js';
 import { fetchAvailableModels } from './adapters/models.js';
-import { runAgent, stopSessionRun, type StreamEvent } from './adapters/runner.js';
+import { resolveApproval, runAgent, stopSessionRun, type StreamEvent } from './adapters/runner.js';
+import { listMcpTools } from './mcp/client.js';
+import { attachPtyToWebSocket } from './pty.js';
 import type { ImageAttachment } from './types.js';
 
 const execAsync = promisify(exec);
@@ -345,6 +347,24 @@ app.post('/api/mcp/import-github', async (c) => {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
 });
+app.post('/api/approvals/:id', async (c) => {
+  const { approved } = await c.req.json<{ approved: boolean }>();
+  return c.json({ ok: resolveApproval(c.req.param('id'), Boolean(approved)) });
+});
+
+app.post('/api/mcp/:id/test', async (c) => {
+  const id = c.req.param('id');
+  const srv = listMcpServers().find((m) => m.id === id);
+  if (!srv) return c.json({ ok: false, error: 'MCP server tidak ditemukan' }, 404);
+  const ws = listWorkspaces()[0];
+  try {
+    const tools = await listMcpTools(srv, ws?.path || process.cwd());
+    return c.json({ ok: true, count: tools.length, tools });
+  } catch (err) {
+    return c.json({ ok: false, count: 0, tools: [], error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 app.delete('/api/mcp/:id', (c) => c.json({ ok: deleteMcpServer(c.req.param('id')) }));
 
 // Memory
@@ -441,8 +461,32 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () =
   console.log(`[agent-hub:server] listening on http://127.0.0.1:${PORT}`);
 });
 
-const wss = new WebSocketServer({ server: server as never, path: '/ws' });
-wss.on('connection', (ws) => {
+const wssEvents = new WebSocketServer({ noServer: true });
+wssEvents.on('connection', (ws) => {
   wsClients.add(ws);
   ws.on('close', () => wsClients.delete(ws));
+});
+
+const wssPty = new WebSocketServer({ noServer: true });
+wssPty.on('connection', (ws, req) => {
+  const url = new URL(req.url || '/ws/pty', 'http://localhost');
+  const workspaceId = url.searchParams.get('workspaceId') || undefined;
+  const sessionId = url.searchParams.get('sessionId') || undefined;
+  const cwd = resolveWorkingDir(workspaceId, sessionId) || process.cwd();
+  attachPtyToWebSocket(ws, cwd);
+});
+
+server.on('upgrade', (request, socket, head) => {
+  const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+  if (pathname === '/ws/pty') {
+    wssPty.handleUpgrade(request, socket, head, (ws) => {
+      wssPty.emit('connection', ws, request);
+    });
+  } else if (pathname === '/ws') {
+    wssEvents.handleUpgrade(request, socket, head, (ws) => {
+      wssEvents.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy();
+  }
 });

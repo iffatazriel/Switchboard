@@ -1,8 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, Layers, Plug, Search, Terminal as TerminalIcon } from 'lucide-react';
+import { ChevronRight, FileText, Layers, Plug, Search, ShieldAlert, Terminal as TerminalIcon } from 'lucide-react';
 import type { AgentConfig, Message, ToolStep } from '../types';
 import { AgentLogo } from './AgentLogo';
 import { MarkdownContent } from './MarkdownContent';
+
+export interface PendingApproval {
+  approvalId: string;
+  toolName: string;
+  summary: string;
+  args: string;
+}
 
 interface TimelineProps {
   messages: Message[];
@@ -15,6 +22,8 @@ interface TimelineProps {
     steps: ToolStep[];
     cliLog: string;
   } | null;
+  pendingApproval: PendingApproval | null;
+  onResolveApproval: (approvalId: string, approved: boolean) => void;
   onQuickPrompt: (text: string) => void;
 }
 
@@ -62,7 +71,15 @@ const StepRow: React.FC<{ step: ToolStep }> = ({ step }) => {
   );
 };
 
-export const Timeline: React.FC<TimelineProps> = ({ messages, agents, viewMode, streaming, onQuickPrompt }) => {
+export const Timeline: React.FC<TimelineProps> = ({
+  messages,
+  agents,
+  viewMode,
+  streaming,
+  pendingApproval,
+  onResolveApproval,
+  onQuickPrompt,
+}) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const agentMap = new Map(agents.map((a) => [a.id, a]));
 
@@ -216,6 +233,39 @@ export const Timeline: React.FC<TimelineProps> = ({ messages, agents, viewMode, 
               </div>
             )}
             {streaming.text && <MarkdownContent content={streaming.text} />}
+          </div>
+        )}
+
+        {pendingApproval && (
+          <div className="p-4 rounded-[10px] bg-[#0D0D0D] border border-[#2C2C2C] flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#ECECEC]">
+                <ShieldAlert size={15} className="text-[#8E8E8E]" />
+                <span>Izin Eksekusi · {pendingApproval.toolName}</span>
+              </div>
+              <span className="font-mono text-[11px] text-[#8E8E8E]">{pendingApproval.summary}</span>
+            </div>
+            {pendingApproval.args && (
+              <pre className="p-2.5 rounded-[7px] bg-black border border-[#161616] font-mono text-[11.5px] text-[#CCCCCC] overflow-x-auto max-h-[160px] whitespace-pre-wrap">
+                {pendingApproval.args}
+              </pre>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onResolveApproval(pendingApproval.approvalId, false)}
+                className="h-[30px] px-3 rounded-[6px] bg-black border border-[#1F1F1F] text-[12px] text-[#8E8E8E] hover:text-[#ECECEC] hover:border-[#2C2C2C]"
+              >
+                Tolak
+              </button>
+              <button
+                type="button"
+                onClick={() => onResolveApproval(pendingApproval.approvalId, true)}
+                className="h-[30px] px-3.5 rounded-[6px] bg-[#EDEDED] text-black text-[12px] font-semibold hover:opacity-90"
+              >
+                Izinkan
+              </button>
+            </div>
           </div>
         )}
       </div>

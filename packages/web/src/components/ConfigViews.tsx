@@ -63,6 +63,9 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
   const [mcpGhUrl, setMcpGhUrl] = useState('');
   const [mcpImporting, setMcpImporting] = useState(false);
   const [mcpFeedback, setMcpFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mcpTestState, setMcpTestState] = useState<
+    Record<string, { loading: boolean; ok?: boolean; tools?: string[]; error?: string }>
+  >({});
 
   // Memory form
   const [editingMemId, setEditingMemId] = useState<string | null>(null);
@@ -597,8 +600,46 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                           env: {Object.keys(m.env).join(', ')}
                         </div>
                       )}
+                      {mcpTestState[m.id] && !mcpTestState[m.id].loading && (
+                        <div className="font-mono text-[11px] text-[#8E8E8E] mt-1.5 px-2 py-1 rounded bg-black border border-[#161616]">
+                          {mcpTestState[m.id].ok
+                            ? `Terhubung · ${mcpTestState[m.id].tools?.length || 0} tools: ${(mcpTestState[m.id].tools || []).slice(0, 6).join(', ') || '(kosong)'}`
+                            : `Gagal: ${mcpTestState[m.id].error}`}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={mcpTestState[m.id]?.loading}
+                        onClick={async () => {
+                          setMcpTestState((prev) => ({ ...prev, [m.id]: { loading: true } }));
+                          try {
+                            const res = await api.testMcp(m.id);
+                            setMcpTestState((prev) => ({
+                              ...prev,
+                              [m.id]: {
+                                loading: false,
+                                ok: res.ok,
+                                tools: res.tools.map((t) => t.name),
+                                error: res.error,
+                              },
+                            }));
+                          } catch (err) {
+                            setMcpTestState((prev) => ({
+                              ...prev,
+                              [m.id]: {
+                                loading: false,
+                                ok: false,
+                                error: err instanceof Error ? err.message : String(err),
+                              },
+                            }));
+                          }
+                        }}
+                        className="h-[28px] px-2 rounded-[6px] bg-[#0D0D0D] border border-[#1F1F1F] text-[11px] text-[#8E8E8E] hover:text-[#ECECEC] disabled:opacity-40"
+                      >
+                        {mcpTestState[m.id]?.loading ? 'Tes...' : 'Tes MCP'}
+                      </button>
                       <button
                         type="button"
                         onClick={async () => {

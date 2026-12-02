@@ -100,12 +100,24 @@ export const api = {
   listMcp: () => req<McpServer[]>('/api/mcp'),
   saveMcp: (mcp: Partial<McpServer> & { name: string; transport: 'stdio' | 'sse' }) =>
     req<McpServer>('/api/mcp', { method: 'POST', body: JSON.stringify(mcp) }),
+  testMcp: (id: string) =>
+    req<{ ok: boolean; count: number; tools: { name: string; description: string }[]; error?: string }>(
+      `/api/mcp/${id}/test`,
+      { method: 'POST' }
+    ),
   importMcpFromGithub: (url: string) =>
     req<{ imported: number; servers: McpServer[]; notes: string[] }>('/api/mcp/import-github', {
       method: 'POST',
       body: JSON.stringify({ url }),
     }),
   deleteMcp: (id: string) => req<{ ok: boolean }>(`/api/mcp/${id}`, { method: 'DELETE' }),
+
+  // Human-in-the-loop tool approvals
+  resolveApproval: (approvalId: string, approved: boolean) =>
+    req<{ ok: boolean }>(`/api/approvals/${approvalId}`, {
+      method: 'POST',
+      body: JSON.stringify({ approved }),
+    }),
 
   // Memory
   listMemory: (workspaceId?: string) =>

@@ -1,6 +1,8 @@
 import { exec, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { getGitDiff, listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile } from '../git.js';
+import { callMcpTool, listMcpTools, type McpToolDef } from '../mcp/client.js';
 import type {
   AgentConfig,
   ImageAttachment,
@@ -18,7 +20,25 @@ const execAsync = promisify(exec);
 // Track active runs per session so user can Stop/Cancel anytime
 const activeRuns = new Map<string, { abort: () => void }>();
 
+// Pending human-in-the-loop tool approvals
+const pendingApprovals = new Map<string, { sessionId: string; resolve: (approved: boolean) => void }>();
+
+export function resolveApproval(approvalId: string, approved: boolean): boolean {
+  const entry = pendingApprovals.get(approvalId);
+  if (!entry) return false;
+  pendingApprovals.delete(approvalId);
+  entry.resolve(approved);
+  return true;
+}
+
 export function stopSessionRun(sessionId: string): boolean {
+  // Reject any pending approvals for this session so the run unblocks cleanly
+  for (const [id, entry] of pendingApprovals.entries()) {
+    if (entry.sessionId === sessionId) {
+      pendingApprovals.delete(id);
+      entry.resolve(false);
+    }
+  }
   const run = activeRuns.get(sessionId);
   if (!run) return false;
   run.abort();
@@ -45,8 +65,51 @@ export type StreamEvent =
   | { type: 'step'; sessionId: string; step: ToolStep }
   | { type: 'text_delta'; sessionId: string; delta: string }
   | { type: 'cli_chunk'; sessionId: string; chunk: string }
+  | {
+      type: 'approval_request';
+      sessionId: string;
+      approvalId: string;
+      toolName: string;
+      summary: string;
+      args: string;
+    }
+  | { type: 'approval_resolved'; sessionId: string; approvalId: string; approved: boolean }
   | { type: 'done'; sessionId: string; content: string; steps: ToolStep[]; cliLog: string }
   | { type: 'error'; sessionId: string; message: string };
+
+function needsApproval(permissionMode: Session['permissionMode'], toolName: string): boolean {
+  if (permissionMode === 'full-auto') return false;
+  if (toolName === 'list_files' || toolName === 'read_file') return false;
+  if (permissionMode === 'auto-edit' && toolName === 'write_file') return false;
+  return true;
+}
+
+async function requestUserApproval(
+  ctx: RunContext,
+  toolName: string,
+  summary: string,
+  rawArgs: string
+): Promise<boolean> {
+  const approvalId = `appr_${crypto.randomBytes(6).toString('hex')}`;
+  ctx.onStream({
+    type: 'approval_request',
+    sessionId: ctx.session.id,
+    approvalId,
+    toolName,
+    summary,
+    args: rawArgs.slice(0, 1200),
+  });
+  const approved = await new Promise<boolean>((resolve) => {
+    pendingApprovals.set(approvalId, { sessionId: ctx.session.id, resolve });
+  });
+  ctx.onStream({
+    type: 'approval_resolved',
+    sessionId: ctx.session.id,
+    approvalId,
+    approved,
+  });
+  return approved;
+}
 
 export async function buildPromptContext(ctx: RunContext): Promise<{
   systemContext: string;
@@ -482,8 +545,39 @@ async function runOpenAiCompatibleApi(
   }
   apiMessages.push({ role: 'user', content: userContent });
 
-  const tools = buildAgentTools(ctx.agent);
-  const cliHeader = `[agent-hub:api] POST ${endpoint} model=${effectiveModel} effort=${ctx.session.reasoningEffort} tools=${tools.length}\n`;
+  // Discover live MCP tools from active MCP servers when mcpTools capability is enabled
+  const mcpToolMap = new Map<string, { server: McpServer; def: McpToolDef }>();
+  const mcpOpenAiTools: unknown[] = [];
+  if (ctx.mcps.length > 0 && ctx.agent.capabilities.mcpTools) {
+    const discoveredLists = await Promise.all(
+      ctx.mcps.map(async (srv) => {
+        try {
+          const defs = await listMcpTools(srv, ctx.workspacePath);
+          return { srv, defs };
+        } catch {
+          return { srv, defs: [] as McpToolDef[] };
+        }
+      })
+    );
+    for (const { srv, defs } of discoveredLists) {
+      const srvSlug = srv.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20);
+      for (const def of defs.slice(0, 15)) {
+        const fnName = `mcp__${srvSlug}__${def.name.replace(/[^a-zA-Z0-9_-]+/g, '_')}`.slice(0, 64);
+        mcpToolMap.set(fnName, { server: srv, def });
+        mcpOpenAiTools.push({
+          type: 'function',
+          function: {
+            name: fnName,
+            description: `[MCP:${srv.name}] ${def.description || def.name}`,
+            parameters: def.inputSchema || { type: 'object', properties: {} },
+          },
+        });
+      }
+    }
+  }
+
+  const tools = [...buildAgentTools(ctx.agent), ...mcpOpenAiTools];
+  const cliHeader = `[agent-hub:api] POST ${endpoint} model=${effectiveModel} effort=${ctx.session.reasoningEffort} tools=${tools.length} (mcp=${mcpOpenAiTools.length})\n`;
   let cliLog = cliHeader;
   ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: cliHeader });
 
@@ -604,7 +698,78 @@ async function runOpenAiCompatibleApi(
       for (const tc of toolCalls) {
         cliLog += `\n[tool] ${tc.name}(${tc.arguments})\n`;
         ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: `\n[tool] ${tc.name}\n` });
-        const { step, resultText } = await executeAgentTool(ctx.workspacePath, tc.name, tc.arguments);
+
+        // Human-in-the-loop approval check for permissionMode ('ask' / 'auto-edit')
+        if (needsApproval(ctx.session.permissionMode, tc.name)) {
+          const approved = await requestUserApproval(
+            ctx,
+            tc.name,
+            tc.name === 'run_shell'
+              ? `Jalankan command shell`
+              : tc.name === 'write_file'
+                ? `Tulis / ubah file workspace`
+                : `Panggil tool ${tc.name}`,
+            tc.arguments
+          );
+          if (!approved) {
+            const rejStep: ToolStep = {
+              id: `tool_${Date.now()}_rej`,
+              kind: 'run',
+              label: 'Ditolak',
+              target: tc.name,
+              meta: 'user rejected',
+            };
+            steps.push(rejStep);
+            ctx.onStream({ type: 'step', sessionId: ctx.session.id, step: rejStep });
+            apiMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: 'User rejected execution of this tool.',
+            });
+            continue;
+          }
+        }
+
+        // Native MCP tool execution vs built-in workspace tool
+        const mcpEntry = mcpToolMap.get(tc.name);
+        let step: ToolStep;
+        let resultText: string;
+        if (mcpEntry) {
+          let parsedArgs: Record<string, unknown> = {};
+          try {
+            parsedArgs = JSON.parse(tc.arguments || '{}');
+          } catch {
+            parsedArgs = {};
+          }
+          try {
+            const out = await callMcpTool(mcpEntry.server, ctx.workspacePath, mcpEntry.def.name, parsedArgs);
+            step = {
+              id: `mcp_call_${Date.now()}`,
+              kind: 'mcp',
+              label: `MCP:${mcpEntry.server.name}`,
+              target: mcpEntry.def.name,
+              meta: 'ok',
+              output: out.slice(0, 2500),
+            };
+            resultText = out.slice(0, 10000);
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            step = {
+              id: `mcp_call_${Date.now()}`,
+              kind: 'mcp',
+              label: `MCP:${mcpEntry.server.name}`,
+              target: mcpEntry.def.name,
+              meta: 'error',
+              output: errMsg,
+            };
+            resultText = `MCP tool error: ${errMsg}`;
+          }
+        } else {
+          const resTool = await executeAgentTool(ctx.workspacePath, tc.name, tc.arguments);
+          step = resTool.step;
+          resultText = resTool.resultText;
+        }
+
         steps.push(step);
         ctx.onStream({ type: 'step', sessionId: ctx.session.id, step });
         apiMessages.push({

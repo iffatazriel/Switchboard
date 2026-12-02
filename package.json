@@ -1,0 +1,12 @@
+{
+  "name": "agent-hub",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "pnpm --parallel --stream dev",
+    "dev:server": "pnpm --filter @agent-hub/server dev",
+    "dev:web": "pnpm --filter @agent-hub/web dev",
+    "build": "pnpm --filter @agent-hub/server build && pnpm --filter @agent-hub/web build",
+    "typecheck": "pnpm --filter @agent-hub/server typecheck && pnpm --filter @agent-hub/web typecheck"
+  }
+}

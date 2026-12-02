@@ -1,0 +1,110 @@
+export type AgentKind = 'cli' | 'acp' | 'api';
+export type PermissionMode = 'ask' | 'auto-edit' | 'full-auto';
+
+export interface Workspace {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: string;
+}
+
+export interface AgentDetection {
+  agentId: string;
+  installed: boolean;
+  resolvedPath: string | null;
+  version: string | null;
+}
+
+export interface AgentConfig {
+  id: string;
+  name: string;
+  logo: string;
+  kind: AgentKind;
+  command: string;
+  args: string[];
+  promptFlag: string;
+  baseUrl: string;
+  apiKey: string;
+  hasApiKey?: boolean;
+  model: string;
+  env: Record<string, string>;
+  enabled: boolean;
+  isBuiltin: boolean;
+  detection?: AgentDetection;
+}
+
+export interface Session {
+  id: string;
+  workspaceId: string;
+  title: string;
+  branch: string;
+  agentId: string;
+  permissionMode: PermissionMode;
+  activeMcpIds: string[];
+  activeSkillIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolStep {
+  id: string;
+  kind: 'read' | 'edit' | 'search' | 'run' | 'mcp' | 'context';
+  label: string;
+  target: string;
+  meta?: string;
+  output?: string;
+}
+
+export interface Message {
+  id: string;
+  sessionId: string;
+  role: 'user' | 'agent' | 'handoff';
+  agentId: string | null;
+  fromAgentId?: string | null;
+  content: string;
+  steps: ToolStep[];
+  cliLog: string;
+  createdAt: string;
+}
+
+export interface PlanItem {
+  id: string;
+  sessionId: string;
+  text: string;
+  done: boolean;
+  sortOrder: number;
+}
+
+export interface Skill {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  content: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  transport: 'stdio' | 'sse';
+  command: string;
+  args: string[];
+  url: string;
+  env: Record<string, string>;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface MemoryEntry {
+  id: string;
+  scope: 'global' | 'workspace';
+  workspaceId: string | null;
+  title: string;
+  content: string;
+  tags: string;
+  updatedAt: string;
+}
+
+export type ActiveSection = 'session' | 'skills' | 'mcp' | 'memory' | 'settings';

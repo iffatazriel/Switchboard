@@ -1,0 +1,697 @@
+import React, { useState } from 'react';
+import { FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { api } from '../api';
+import type { ActiveSection, AgentConfig, McpServer, MemoryEntry, Skill, Workspace } from '../types';
+import { AgentLogo } from './AgentLogo';
+
+interface ConfigViewsProps {
+  section: Exclude<ActiveSection, 'session'>;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace | null;
+  onSelectWorkspace: (id: string) => void;
+  agents: AgentConfig[];
+  skills: Skill[];
+  mcpServers: McpServer[];
+  memories: MemoryEntry[];
+  onRefreshAll: () => Promise<void>;
+}
+
+const inputCls =
+  'w-full bg-black border border-[#1F1F1F] focus:border-[#2C2C2C] focus:outline-none rounded-[7px] px-3 py-2 text-[13px] text-[#ECECEC] placeholder:text-[#555555]';
+
+export const ConfigViews: React.FC<ConfigViewsProps> = ({
+  section,
+  workspaces,
+  activeWorkspace,
+  onSelectWorkspace,
+  agents,
+  skills,
+  mcpServers,
+  memories,
+  onRefreshAll,
+}) => {
+  // Skills form
+  const [skillSlug, setSkillSlug] = useState('');
+  const [skillName, setSkillName] = useState('');
+  const [skillDesc, setSkillDesc] = useState('');
+  const [skillContent, setSkillContent] = useState('');
+
+  // MCP form
+  const [mcpName, setMcpName] = useState('');
+  const [mcpTransport, setMcpTransport] = useState<'stdio' | 'sse'>('stdio');
+  const [mcpCmd, setMcpCmd] = useState('');
+  const [mcpArgs, setMcpArgs] = useState('');
+  const [mcpUrl, setMcpUrl] = useState('');
+
+  // Memory form
+  const [memTitle, setMemTitle] = useState('');
+  const [memScope, setMemScope] = useState<'global' | 'workspace'>('workspace');
+  const [memTags, setMemTags] = useState('');
+  const [memContent, setMemContent] = useState('');
+
+  // Settings: Workspace & Agent form
+  const [wsPath, setWsPath] = useState('');
+  const [wsName, setWsName] = useState('');
+  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
+  const [agName, setAgName] = useState('');
+  const [agKind, setAgKind] = useState<'cli' | 'acp' | 'api'>('cli');
+  const [agLogo, setAgLogo] = useState('opencode');
+  const [agCmd, setAgCmd] = useState('');
+  const [agArgs, setAgArgs] = useState('');
+  const [agPromptFlag, setAgPromptFlag] = useState('');
+  const [agBaseUrl, setAgBaseUrl] = useState('');
+  const [agApiKey, setAgApiKey] = useState('');
+  const [agModel, setAgModel] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const startEditAgent = (a: AgentConfig) => {
+    setEditingAgentId(a.id);
+    setAgName(a.name);
+    setAgKind(a.kind);
+    setAgLogo(a.logo);
+    setAgCmd(a.command);
+    setAgArgs(a.args.join(' '));
+    setAgPromptFlag(a.promptFlag);
+    setAgBaseUrl(a.baseUrl);
+    setAgApiKey(a.apiKey);
+    setAgModel(a.model);
+  };
+
+  const resetAgentForm = () => {
+    setEditingAgentId(null);
+    setAgName('');
+    setAgKind('cli');
+    setAgLogo('opencode');
+    setAgCmd('');
+    setAgArgs('');
+    setAgPromptFlag('');
+    setAgBaseUrl('');
+    setAgApiKey('');
+    setAgModel('');
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-black px-6 py-7">
+      <div className="max-w-[780px] mx-auto flex flex-col gap-6">
+        {section === 'skills' && (
+          <>
+            <div>
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em]">Skills &amp; Slash Commands</h1>
+              <p className="text-[13px] text-[#8E8E8E] mt-1">
+                Simpan instruksi berulang sekali, lalu aktifkan di composer atau panggil dengan <code>/slug</code> di agent mana saja.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!skillSlug.trim() || !skillName.trim() || !skillContent.trim()) return;
+                await api.saveSkill({
+                  slug: skillSlug,
+                  name: skillName,
+                  description: skillDesc,
+                  content: skillContent,
+                });
+                setSkillSlug('');
+                setSkillName('');
+                setSkillDesc('');
+                setSkillContent('');
+                await onRefreshAll();
+              }}
+              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  className={inputCls}
+                  value={skillSlug}
+                  onChange={(e) => setSkillSlug(e.target.value)}
+                  placeholder="slug (misal: review-pr)"
+                />
+                <input
+                  className={inputCls}
+                  value={skillName}
+                  onChange={(e) => setSkillName(e.target.value)}
+                  placeholder="Nama skill (misal: Review PR Ketat)"
+                />
+              </div>
+              <input
+                className={inputCls}
+                value={skillDesc}
+                onChange={(e) => setSkillDesc(e.target.value)}
+                placeholder="Deskripsi singkat (opsional)"
+              />
+              <textarea
+                rows={4}
+                className={`${inputCls} resize-y font-mono text-[12.5px]`}
+                value={skillContent}
+                onChange={(e) => setSkillContent(e.target.value)}
+                placeholder="Tulis instruksi skill yang akan disuntikkan ke agent..."
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                >
+                  <Plus size={14} /> Simpan Skill
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-col gap-2">
+              {skills.length === 0 ? (
+                <div className="p-8 rounded-[10px] border border-dashed border-[#1F1F1F] text-center text-[13px] text-[#555555]">
+                  Belum ada skill tersimpan. Buat skill pertama di form atas.
+                </div>
+              ) : (
+                skills.map((s) => (
+                  <div
+                    key={s.id}
+                    className="p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-start justify-between gap-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[12px] px-1.5 py-0.5 rounded bg-[#141414] border border-[#1F1F1F] text-[#ECECEC]">
+                          /{s.slug}
+                        </span>
+                        <span className="text-[13.5px] font-semibold text-[#ECECEC]">{s.name}</span>
+                      </div>
+                      {s.description && <p className="text-[12.5px] text-[#8E8E8E]">{s.description}</p>}
+                      <pre className="text-[12px] font-mono text-[#8E8E8E] whitespace-pre-wrap pt-1">{s.content}</pre>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.deleteSkill(s.id);
+                        await onRefreshAll();
+                      }}
+                      aria-label={`Hapus skill ${s.name}`}
+                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+
+        {section === 'mcp' && (
+          <>
+            <div>
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em]">MCP Servers</h1>
+              <p className="text-[13px] text-[#8E8E8E] mt-1">
+                Daftarkan server Model Context Protocol (stdio atau SSE), lalu nyalakan atau matikan per sesi langsung dari composer.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!mcpName.trim()) return;
+                await api.saveMcp({
+                  name: mcpName,
+                  transport: mcpTransport,
+                  command: mcpCmd,
+                  args: mcpArgs.trim() ? mcpArgs.trim().split(/\s+/) : [],
+                  url: mcpUrl,
+                });
+                setMcpName('');
+                setMcpCmd('');
+                setMcpArgs('');
+                setMcpUrl('');
+                await onRefreshAll();
+              }}
+              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  className={inputCls}
+                  value={mcpName}
+                  onChange={(e) => setMcpName(e.target.value)}
+                  placeholder="Nama server (misal: GitHub, Postgres, Context7)"
+                />
+                <div className="flex gap-1 bg-black p-1 rounded-[7px] border border-[#1F1F1F]">
+                  {(['stdio', 'sse'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setMcpTransport(t)}
+                      className={`flex-1 rounded-[5px] text-[12.5px] font-medium ${
+                        mcpTransport === t ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E]'
+                      }`}
+                    >
+                      {t.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {mcpTransport === 'stdio' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    className={`${inputCls} font-mono`}
+                    value={mcpCmd}
+                    onChange={(e) => setMcpCmd(e.target.value)}
+                    placeholder="Command (misal: npx)"
+                  />
+                  <input
+                    className={`${inputCls} font-mono`}
+                    value={mcpArgs}
+                    onChange={(e) => setMcpArgs(e.target.value)}
+                    placeholder="Args (misal: -y @modelcontextprotocol/server-github)"
+                  />
+                </div>
+              ) : (
+                <input
+                  className={`${inputCls} font-mono`}
+                  value={mcpUrl}
+                  onChange={(e) => setMcpUrl(e.target.value)}
+                  placeholder="SSE Endpoint URL (misal: http://localhost:8080/sse)"
+                />
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                >
+                  <Plus size={14} /> Tambah MCP
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-col gap-2">
+              {mcpServers.length === 0 ? (
+                <div className="p-8 rounded-[10px] border border-dashed border-[#1F1F1F] text-center text-[13px] text-[#555555]">
+                  Belum ada MCP server terpasang.
+                </div>
+              ) : (
+                mcpServers.map((m) => (
+                  <div
+                    key={m.id}
+                    className="p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13.5px] font-semibold text-[#ECECEC]">{m.name}</span>
+                        <span className="font-mono text-[10.5px] text-[#8E8E8E] px-1.5 py-0.5 rounded bg-[#141414] border border-[#1F1F1F]">
+                          {m.transport}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[12px] text-[#8E8E8E] mt-1 truncate">
+                        {m.transport === 'stdio' ? `${m.command} ${m.args.join(' ')}` : m.url}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.deleteMcp(m.id);
+                        await onRefreshAll();
+                      }}
+                      aria-label={`Hapus MCP ${m.name}`}
+                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+
+        {section === 'memory' && (
+          <>
+            <div>
+              <h1 className="text-[18px] font-semibold tracking-[-0.02em]">Memory</h1>
+              <p className="text-[13px] text-[#8E8E8E] mt-1">
+                Aturan proyek, preferensi gaya kode, dan catatan arsitektur yang otomatis ikut disuntikkan ke semua agent dan terbawa saat handoff.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!memTitle.trim() || !memContent.trim()) return;
+                await api.saveMemory({
+                  title: memTitle,
+                  scope: memScope,
+                  workspaceId: memScope === 'workspace' ? activeWorkspace?.id || null : null,
+                  tags: memTags,
+                  content: memContent,
+                });
+                setMemTitle('');
+                setMemTags('');
+                setMemContent('');
+                await onRefreshAll();
+              }}
+              className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  className={`${inputCls} sm:col-span-2`}
+                  value={memTitle}
+                  onChange={(e) => setMemTitle(e.target.value)}
+                  placeholder="Judul catatan (misal: Konvensi API & Auth)"
+                />
+                <div className="flex gap-1 bg-black p-1 rounded-[7px] border border-[#1F1F1F]">
+                  {(['workspace', 'global'] as const).map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      onClick={() => setMemScope(sc)}
+                      className={`flex-1 rounded-[5px] text-[12px] font-medium capitalize ${
+                        memScope === sc ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E]'
+                      }`}
+                    >
+                      {sc}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                className={inputCls}
+                value={memTags}
+                onChange={(e) => setMemTags(e.target.value)}
+                placeholder="Tags dipisah koma (misal: style, backend)"
+              />
+              <textarea
+                rows={4}
+                className={`${inputCls} resize-y`}
+                value={memContent}
+                onChange={(e) => setMemContent(e.target.value)}
+                placeholder="Isi aturan atau konteks yang harus diingat semua agent..."
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                >
+                  <Plus size={14} /> Simpan Memory
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-col gap-2">
+              {memories.length === 0 ? (
+                <div className="p-8 rounded-[10px] border border-dashed border-[#1F1F1F] text-center text-[13px] text-[#555555]">
+                  Belum ada catatan memory.
+                </div>
+              ) : (
+                memories.map((m) => (
+                  <div
+                    key={m.id}
+                    className="p-4 rounded-[10px] bg-[#060606] border border-[#161616] flex items-start justify-between gap-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13.5px] font-semibold text-[#ECECEC]">{m.title}</span>
+                        <span className="font-mono text-[10.5px] text-[#8E8E8E] px-1.5 py-0.5 rounded bg-[#141414] border border-[#1F1F1F]">
+                          {m.scope}
+                        </span>
+                        {m.tags && <span className="font-mono text-[11px] text-[#555555]">{m.tags}</span>}
+                      </div>
+                      <p className="text-[13px] text-[#8E8E8E] whitespace-pre-wrap">{m.content}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.deleteMemory(m.id);
+                        await onRefreshAll();
+                      }}
+                      aria-label={`Hapus memory ${m.title}`}
+                      className="p-2 rounded-[6px] text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+
+        {section === 'settings' && (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h1 className="text-[18px] font-semibold tracking-[-0.02em]">Settings</h1>
+                <p className="text-[13px] text-[#8E8E8E] mt-1">
+                  Atur folder workspace lokal, konfigurasi CLI agent di mesin, dan API adapter OpenAI-compatible.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onRefreshAll();
+                  setStatusMsg('Scan ulang binary CLI selesai.');
+                }}
+                className="h-[32px] px-3 rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] text-[12.5px] inline-flex items-center gap-1.5"
+              >
+                <RefreshCw size={13} /> Scan CLI
+              </button>
+            </div>
+
+            {statusMsg && (
+              <div className="px-3.5 py-2 rounded-[7px] bg-[#0D0D0D] border border-[#1F1F1F] text-[12.5px] text-[#ECECEC]">
+                {statusMsg}
+              </div>
+            )}
+
+            {/* Workspaces */}
+            <section className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-3">
+              <div className="text-[13.5px] font-semibold flex items-center gap-2">
+                <FolderOpen size={15} className="text-[#8E8E8E]" /> Workspace Lokal
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {workspaces.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => onSelectWorkspace(w.id)}
+                    className={`px-3 py-2 rounded-[7px] border flex items-center justify-between text-left transition-colors ${
+                      w.id === activeWorkspace?.id
+                        ? 'bg-[#141414] border-[#2C2C2C] text-[#ECECEC]'
+                        : 'bg-black border-[#161616] text-[#8E8E8E] hover:text-[#ECECEC]'
+                    }`}
+                  >
+                    <span className="text-[13px] font-medium">{w.name}</span>
+                    <span className="font-mono text-[11.5px] text-[#555555] truncate max-w-[60%]">{w.path}</span>
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!wsPath.trim()) return;
+                  const created = await api.addWorkspace(wsPath, wsName);
+                  setWsPath('');
+                  setWsName('');
+                  await onRefreshAll();
+                  onSelectWorkspace(created.id);
+                  setStatusMsg(`Workspace ${created.name} ditambahkan.`);
+                }}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1"
+              >
+                <input
+                  className={`${inputCls} sm:col-span-2 font-mono`}
+                  value={wsPath}
+                  onChange={(e) => setWsPath(e.target.value)}
+                  placeholder="/path/absolut/ke/repo-lokal"
+                />
+                <button
+                  type="submit"
+                  className="h-[36px] rounded-[7px] bg-[#EDEDED] text-black text-[12.5px] font-semibold"
+                >
+                  Tambah Workspace
+                </button>
+              </form>
+            </section>
+
+            {/* Agents list & editor */}
+            <section className="p-4 rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[13.5px] font-semibold">Agents (Local CLI &amp; API)</span>
+                {editingAgentId && (
+                  <button type="button" onClick={resetAgentForm} className="text-[12px] text-[#8E8E8E] hover:text-[#ECECEC]">
+                    + Buat Agent Custom Baru
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                {agents.map((a) => (
+                  <div
+                    key={a.id}
+                    className="px-3 py-2.5 rounded-[8px] bg-black border border-[#161616] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AgentLogo logo={a.logo} size={16} />
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-[#ECECEC]">{a.name}</div>
+                        <div className="font-mono text-[11px] text-[#555555] truncate">
+                          {a.kind === 'api'
+                            ? `${a.model || 'model'} · ${a.baseUrl}`
+                            : a.detection?.installed
+                              ? `${a.detection.resolvedPath}`
+                              : `command: ${a.command} (belum terpasang)`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditAgent(a)}
+                        className="px-2.5 py-1 rounded-[6px] bg-[#141414] border border-[#1F1F1F] text-[12px] text-[#ECECEC] hover:bg-[#1A1A1A]"
+                      >
+                        Atur
+                      </button>
+                      {!a.isBuiltin && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.deleteAgent(a.id);
+                            await onRefreshAll();
+                          }}
+                          className="p-1.5 rounded-[6px] text-[#555555] hover:text-[#ECECEC]"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Agent Edit / Create Form */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!agName.trim()) return;
+                  await api.saveAgent({
+                    id: editingAgentId || undefined,
+                    name: agName,
+                    kind: agKind,
+                    logo: agLogo,
+                    command: agCmd,
+                    args: agArgs.trim() ? agArgs.trim().split(/\s+/) : [],
+                    promptFlag: agPromptFlag,
+                    baseUrl: agBaseUrl,
+                    apiKey: agApiKey,
+                    model: agModel,
+                  });
+                  resetAgentForm();
+                  await onRefreshAll();
+                  setStatusMsg('Konfigurasi agent tersimpan.');
+                }}
+                className="pt-3 border-t border-[#161616] flex flex-col gap-3"
+              >
+                <div className="text-[12.5px] font-medium text-[#8E8E8E]">
+                  {editingAgentId ? `Edit Agent: ${agName}` : 'Tambah Agent Custom (CLI / ACP / OpenAI-Compatible API)'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    className={inputCls}
+                    value={agName}
+                    onChange={(e) => setAgName(e.target.value)}
+                    placeholder="Nama agent"
+                  />
+                  <div className="flex gap-1 bg-black p-1 rounded-[7px] border border-[#1F1F1F]">
+                    {(['cli', 'acp', 'api'] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setAgKind(k)}
+                        className={`flex-1 rounded-[5px] text-[12px] font-medium uppercase ${
+                          agKind === k ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E]'
+                        }`}
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={agLogo}
+                    onChange={(e) => setAgLogo(e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="claude">Logo: Claude</option>
+                    <option value="codex">Logo: Codex / OpenAI</option>
+                    <option value="gemini">Logo: Gemini</option>
+                    <option value="opencode">Logo: OpenCode / CLI</option>
+                    <option value="ollama">Logo: Ollama</option>
+                    <option value="openrouter">Logo: OpenRouter</option>
+                  </select>
+                </div>
+
+                {agKind === 'api' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      className={`${inputCls} font-mono`}
+                      value={agBaseUrl}
+                      onChange={(e) => setAgBaseUrl(e.target.value)}
+                      placeholder="Base URL (https://.../v1)"
+                    />
+                    <input
+                      className={`${inputCls} font-mono`}
+                      value={agModel}
+                      onChange={(e) => setAgModel(e.target.value)}
+                      placeholder="Model ID"
+                    />
+                    <input
+                      type="password"
+                      className={`${inputCls} font-mono`}
+                      value={agApiKey}
+                      onChange={(e) => setAgApiKey(e.target.value)}
+                      placeholder="API Key (opsional untuk Ollama)"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      className={`${inputCls} font-mono`}
+                      value={agCmd}
+                      onChange={(e) => setAgCmd(e.target.value)}
+                      placeholder="Command / path (misal: claude)"
+                    />
+                    <input
+                      className={`${inputCls} font-mono`}
+                      value={agArgs}
+                      onChange={(e) => setAgArgs(e.target.value)}
+                      placeholder="Args default (misal: --print)"
+                    />
+                    <input
+                      className={`${inputCls} font-mono`}
+                      value={agPromptFlag}
+                      onChange={(e) => setAgPromptFlag(e.target.value)}
+                      placeholder="Prompt flag (opsional, misal: -p)"
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2">
+                  {editingAgentId && (
+                    <button
+                      type="button"
+                      onClick={resetAgentForm}
+                      className="h-[34px] px-3 rounded-[7px] bg-[#141414] border border-[#1F1F1F] text-[12.5px] text-[#8E8E8E]"
+                    >
+                      Batal
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="h-[34px] px-4 rounded-[7px] bg-[#EDEDED] text-black text-[13px] font-semibold"
+                  >
+                    Simpan Agent
+                  </button>
+                </div>
+              </form>
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

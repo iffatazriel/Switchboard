@@ -1,0 +1,348 @@
+import { serve } from '@hono/node-server';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+import { WebSocketServer, type WebSocket } from 'ws';
+import {
+  addMessage,
+  addPlanItem,
+  addWorkspace,
+  createSession,
+  deleteAgent,
+  deleteMcpServer,
+  deleteMemoryEntry,
+  deletePlanItem,
+  deleteSession,
+  deleteSkill,
+  getAgent,
+  getAllSettings,
+  getSession,
+  getWorkspace,
+  listAgents,
+  listMcpServers,
+  listMemoryEntries,
+  listMessages,
+  listPlanItems,
+  listSessions,
+  listSkills,
+  listWorkspaces,
+  setSettings,
+  togglePlanItem,
+  updateSession,
+  upsertAgent,
+  upsertMcpServer,
+  upsertMemoryEntry,
+  upsertSkill,
+} from './db.js';
+import { commitChanges, getCurrentBranch, getGitDiff, getGitStatus, listWorkspaceFiles, readWorkspaceFile } from './git.js';
+import { detectAllAgents } from './adapters/detector.js';
+import { runAgent, type StreamEvent } from './adapters/runner.js';
+
+const execAsync = promisify(exec);
+const PORT = Number(process.env.PORT || 4310);
+
+const app = new Hono();
+app.use('/api/*', cors());
+
+// WebSocket subscribers
+const wsClients = new Set<WebSocket>();
+function broadcast(event: StreamEvent) {
+  const payload = JSON.stringify(event);
+  for (const client of wsClients) {
+    if (client.readyState === 1) {
+      client.send(payload);
+    }
+  }
+}
+
+app.get('/api/health', (c) => c.json({ ok: true, port: PORT, version: '0.1.0' }));
+
+// Workspaces
+app.get('/api/workspaces', (c) => c.json(listWorkspaces()));
+app.post('/api/workspaces', async (c) => {
+  const body = await c.req.json<{ path: string; name?: string }>();
+  if (!body.path?.trim()) return c.json({ error: 'Path wajib diisi' }, 400);
+  return c.json(addWorkspace(body.path, body.name), 201);
+});
+
+// Agents + live CLI binary detection
+app.get('/api/agents', async (c) => {
+  const agents = listAgents();
+  const detections = await detectAllAgents(agents);
+  return c.json(
+    agents.map((a) => ({
+      ...a,
+      // Mask API key in list response while keeping a boolean indicator
+      hasApiKey: Boolean(a.apiKey),
+      apiKey: a.apiKey ? '••••••••' : '',
+      detection: detections[a.id],
+    }))
+  );
+});
+
+app.post('/api/agents', async (c) => {
+  const body = await c.req.json();
+  if (!body.name || !body.kind) return c.json({ error: 'name & kind wajib diisi' }, 400);
+  // Preserve existing apiKey if masked placeholder sent back
+  if (body.apiKey === '••••••••') delete body.apiKey;
+  const saved = upsertAgent(body);
+  const detections = await detectAllAgents([saved]);
+  return c.json({ ...saved, hasApiKey: Boolean(saved.apiKey), apiKey: saved.apiKey ? '••••••••' : '', detection: detections[saved.id] });
+});
+
+app.delete('/api/agents/:id', (c) => {
+  const ok = deleteAgent(c.req.param('id'));
+  return c.json({ ok });
+});
+
+// Sessions
+app.get('/api/sessions', (c) => {
+  const workspaceId = c.req.query('workspaceId');
+  return c.json(listSessions(workspaceId));
+});
+
+app.post('/api/sessions', async (c) => {
+  const body = await c.req.json<{ workspaceId: string; title?: string; agentId?: string }>();
+  const ws = getWorkspace(body.workspaceId) || listWorkspaces()[0];
+  if (!ws) return c.json({ error: 'Workspace tidak ditemukan' }, 404);
+  const branch = await getCurrentBranch(ws.path);
+  const session = createSession({
+    workspaceId: ws.id,
+    title: body.title,
+    branch,
+    agentId: body.agentId,
+  });
+  return c.json(session, 201);
+});
+
+app.patch('/api/sessions/:id', async (c) => {
+  const body = await c.req.json();
+  const updated = updateSession(c.req.param('id'), body);
+  if (!updated) return c.json({ error: 'Session tidak ditemukan' }, 404);
+  return c.json(updated);
+});
+
+app.delete('/api/sessions/:id', (c) => {
+  return c.json({ ok: deleteSession(c.req.param('id')) });
+});
+
+// Messages & Run
+app.get('/api/sessions/:id/messages', (c) => {
+  return c.json(listMessages(c.req.param('id')));
+});
+
+app.post('/api/sessions/:id/handoff', async (c) => {
+  const sessionId = c.req.param('id');
+  const session = getSession(sessionId);
+  if (!session) return c.json({ error: 'Session tidak ditemukan' }, 404);
+  const body = await c.req.json<{ toAgentId: string; note?: string }>();
+  const fromAgent = getAgent(session.agentId);
+  const toAgent = getAgent(body.toAgentId);
+  if (!toAgent) return c.json({ error: 'Target agent tidak ditemukan' }, 404);
+
+  const updated = updateSession(sessionId, { agentId: toAgent.id });
+  const msg = addMessage({
+    sessionId,
+    role: 'handoff',
+    agentId: toAgent.id,
+    fromAgentId: fromAgent?.id ?? session.agentId,
+    content: body.note?.trim() || `Konteks sesi, memory & diff dioper ke ${toAgent.name}`,
+  });
+  return c.json({ session: updated, message: msg });
+});
+
+app.post('/api/sessions/:id/run', async (c) => {
+  const sessionId = c.req.param('id');
+  const session = getSession(sessionId);
+  if (!session) return c.json({ error: 'Session tidak ditemukan' }, 404);
+
+  const ws = getWorkspace(session.workspaceId);
+  if (!ws) return c.json({ error: 'Workspace tidak ditemukan' }, 404);
+
+  const body = await c.req.json<{
+    prompt: string;
+    agentId?: string;
+    includeDiff?: boolean;
+    skillIds?: string[];
+  }>();
+  const prompt = body.prompt?.trim();
+  if (!prompt) return c.json({ error: 'Prompt kosong' }, 400);
+
+  const agentId = body.agentId || session.agentId;
+  const agent = getAgent(agentId);
+  if (!agent) return c.json({ error: 'Agent tidak ditemukan' }, 404);
+
+  // Auto-title session on first user message
+  const priorMessages = listMessages(sessionId);
+  if (priorMessages.length === 0 && session.title === 'Sesi Baru') {
+    updateSession(sessionId, {
+      title: prompt.slice(0, 48) + (prompt.length > 48 ? '...' : ''),
+      agentId,
+    });
+  } else if (agentId !== session.agentId) {
+    updateSession(sessionId, { agentId });
+  }
+
+  const userMsg = addMessage({ sessionId, role: 'user', content: prompt });
+
+  // Collect active skills (including any /slug mentioned in prompt)
+  const allSkills = listSkills();
+  const explicitIds = new Set([...(body.skillIds || []), ...session.activeSkillIds]);
+  const slashMatches = Array.from(prompt.matchAll(/\/([a-z0-9-_]+)/gi)).map((m) => m[1].toLowerCase());
+  const activeSkills = allSkills.filter(
+    (s) => s.enabled && (explicitIds.has(s.id) || slashMatches.includes(s.slug.toLowerCase()))
+  );
+
+  // Collect active MCP servers for this session
+  const mcpIdSet = new Set(session.activeMcpIds);
+  const activeMcps = listMcpServers().filter((m) => m.enabled && mcpIdSet.has(m.id));
+
+  // Collect Global + Workspace Memory
+  const memories = listMemoryEntries(ws.id);
+
+  // Execute agent asynchronously while returning userMsg immediately (or wait & return both)
+  const result = await runAgent({
+    session: getSession(sessionId)!,
+    workspacePath: ws.path,
+    agent,
+    prompt,
+    includeDiff: body.includeDiff ?? true,
+    history: priorMessages,
+    skills: activeSkills,
+    mcps: activeMcps,
+    memories,
+    onStream: broadcast,
+  });
+
+  const agentMsg = addMessage({
+    sessionId,
+    role: 'agent',
+    agentId: agent.id,
+    content: result.content,
+    steps: result.steps,
+    cliLog: result.cliLog,
+  });
+
+  return c.json({
+    session: getSession(sessionId),
+    userMessage: userMsg,
+    agentMessage: agentMsg,
+  });
+});
+
+// Plan checklist per session
+app.get('/api/sessions/:id/plan', (c) => c.json(listPlanItems(c.req.param('id'))));
+app.post('/api/sessions/:id/plan', async (c) => {
+  const { text } = await c.req.json<{ text: string }>();
+  if (!text?.trim()) return c.json({ error: 'Teks plan kosong' }, 400);
+  return c.json(addPlanItem(c.req.param('id'), text), 201);
+});
+app.patch('/api/plan/:itemId', async (c) => {
+  const { done } = await c.req.json<{ done: boolean }>();
+  return c.json({ ok: togglePlanItem(c.req.param('itemId'), Boolean(done)) });
+});
+app.delete('/api/plan/:itemId', (c) => c.json({ ok: deletePlanItem(c.req.param('itemId')) }));
+
+// Skills
+app.get('/api/skills', (c) => c.json(listSkills()));
+app.post('/api/skills', async (c) => {
+  const body = await c.req.json();
+  if (!body.slug || !body.name || !body.content) return c.json({ error: 'slug, name, content wajib diisi' }, 400);
+  return c.json(upsertSkill(body));
+});
+app.delete('/api/skills/:id', (c) => c.json({ ok: deleteSkill(c.req.param('id')) }));
+
+// MCP Servers
+app.get('/api/mcp', (c) => c.json(listMcpServers()));
+app.post('/api/mcp', async (c) => {
+  const body = await c.req.json();
+  if (!body.name || !body.transport) return c.json({ error: 'name & transport wajib diisi' }, 400);
+  return c.json(upsertMcpServer(body));
+});
+app.delete('/api/mcp/:id', (c) => c.json({ ok: deleteMcpServer(c.req.param('id')) }));
+
+// Memory
+app.get('/api/memory', (c) => {
+  const workspaceId = c.req.query('workspaceId');
+  return c.json(listMemoryEntries(workspaceId));
+});
+app.post('/api/memory', async (c) => {
+  const body = await c.req.json();
+  if (!body.title || !body.content) return c.json({ error: 'title & content wajib diisi' }, 400);
+  return c.json(upsertMemoryEntry(body));
+});
+app.delete('/api/memory/:id', (c) => c.json({ ok: deleteMemoryEntry(c.req.param('id')) }));
+
+// Settings
+app.get('/api/settings', (c) => c.json(getAllSettings()));
+app.post('/api/settings', async (c) => {
+  const body = await c.req.json<Record<string, string>>();
+  return c.json(setSettings(body));
+});
+
+// Git & Workspace Files
+app.get('/api/git/status', async (c) => {
+  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
+  if (!ws) return c.json({ isRepo: false, branch: 'no-git', files: [] });
+  return c.json(await getGitStatus(ws.path));
+});
+
+app.get('/api/git/diff', async (c) => {
+  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
+  if (!ws) return c.json({ diff: '' });
+  return c.json({ diff: await getGitDiff(ws.path) });
+});
+
+app.post('/api/git/commit', async (c) => {
+  const body = await c.req.json<{ workspaceId?: string; message: string }>();
+  const ws = getWorkspace(body.workspaceId || '') || listWorkspaces()[0];
+  if (!ws) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
+  return c.json(await commitChanges(ws.path, body.message));
+});
+
+app.get('/api/git/files', (c) => {
+  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
+  if (!ws) return c.json({ files: [] });
+  return c.json({ files: listWorkspaceFiles(ws.path) });
+});
+
+app.get('/api/git/file', (c) => {
+  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
+  const filePath = c.req.query('path') || '';
+  if (!ws || !filePath) return c.json({ ok: false, content: '' }, 400);
+  return c.json(readWorkspaceFile(ws.path, filePath));
+});
+
+// Local Terminal Command Execution (scoped to workspace cwd)
+app.post('/api/terminal/exec', async (c) => {
+  const body = await c.req.json<{ workspaceId?: string; command: string }>();
+  const ws = getWorkspace(body.workspaceId || '') || listWorkspaces()[0];
+  if (!ws) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
+  const cmd = body.command?.trim();
+  if (!cmd) return c.json({ ok: false, output: '' }, 400);
+  try {
+    const { stdout, stderr } = await execAsync(cmd, {
+      cwd: ws.path,
+      timeout: 20000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    return c.json({ ok: true, output: (stdout + stderr).trim() || '(selesai)' });
+  } catch (err: unknown) {
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    return c.json({
+      ok: false,
+      output: ((e.stdout || '') + (e.stderr || '') || e.message || 'Command gagal').trim(),
+    });
+  }
+});
+
+const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => {
+  console.log(`[agent-hub:server] listening on http://127.0.0.1:${PORT}`);
+});
+
+const wss = new WebSocketServer({ server: server as never, path: '/ws' });
+wss.on('connection', (ws) => {
+  wsClients.add(ws);
+  ws.on('close', () => wsClients.delete(ws));
+});

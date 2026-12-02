@@ -1,0 +1,439 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRightLeft, Menu, PanelRight } from 'lucide-react';
+import { api } from './api';
+import { AgentLogo } from './components/AgentLogo';
+import { Composer } from './components/Composer';
+import { ConfigViews } from './components/ConfigViews';
+import { Sidebar } from './components/Sidebar';
+import { Timeline } from './components/Timeline';
+import { Workbench } from './components/Workbench';
+import type {
+  ActiveSection,
+  AgentConfig,
+  McpServer,
+  MemoryEntry,
+  Message,
+  PermissionMode,
+  PlanItem,
+  Session,
+  Skill,
+  ToolStep,
+  Workspace,
+} from './types';
+
+const PERM_CYCLE: PermissionMode[] = ['ask', 'auto-edit', 'full-auto'];
+
+export function App() {
+  const [daemonOnline, setDaemonOnline] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [wbOpen, setWbOpen] = useState(true);
+  const [activeSection, setActiveSection] = useState<ActiveSection>('session');
+  const [viewMode, setViewMode] = useState<'chat' | 'cli'>('chat');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [agents, setAgents] = useState<AgentConfig[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [planItems, setPlanItems] = useState<PlanItem[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [memories, setMemories] = useState<MemoryEntry[]>([]);
+
+  const [prompt, setPrompt] = useState('');
+  const [includeDiff, setIncludeDiff] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
+  const handoffRef = useRef<HTMLDivElement>(null);
+
+  const [streaming, setStreaming] = useState<{
+    active: boolean;
+    agentId: string;
+    text: string;
+    steps: ToolStep[];
+    cliLog: string;
+  } | null>(null);
+
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null;
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0] || null;
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [wsList, agList, skList, mcpList] = await Promise.all([
+        api.listWorkspaces(),
+        api.listAgents(),
+        api.listSkills(),
+        api.listMcp(),
+      ]);
+      setDaemonOnline(true);
+      setWorkspaces(wsList);
+      setAgents(agList);
+      setSkills(skList);
+      setMcpServers(mcpList);
+
+      const targetWsId = activeWorkspaceId && wsList.some((w) => w.id === activeWorkspaceId)
+        ? activeWorkspaceId
+        : wsList[0]?.id || null;
+      setActiveWorkspaceId(targetWsId);
+
+      if (targetWsId) {
+        const [sessList, memList] = await Promise.all([
+          api.listSessions(targetWsId),
+          api.listMemory(targetWsId),
+        ]);
+        setSessions(sessList);
+        setMemories(memList);
+        setActiveSessionId((prev) =>
+          prev && sessList.some((s) => s.id === prev) ? prev : sessList[0]?.id || null
+        );
+      }
+    } catch {
+      setDaemonOnline(false);
+    }
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
+
+  const refreshSessionDetails = useCallback(async (sessId: string | null) => {
+    if (!sessId) {
+      setMessages([]);
+      setPlanItems([]);
+      return;
+    }
+    const [msgs, plans] = await Promise.all([api.listMessages(sessId), api.listPlan(sessId)]);
+    setMessages(msgs);
+    setPlanItems(plans);
+  }, []);
+
+  useEffect(() => {
+    refreshSessionDetails(activeSession?.id || null);
+  }, [activeSession?.id, refreshSessionDetails]);
+
+  // WebSocket live stream
+  useEffect(() => {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    ws.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.sessionId !== activeSession?.id) return;
+        if (data.type === 'start') {
+          setStreaming({ active: true, agentId: data.agentId, text: '', steps: [], cliLog: '' });
+        } else if (data.type === 'step') {
+          setStreaming((prev) =>
+            prev ? { ...prev, steps: [...prev.steps, data.step] } : prev
+          );
+        } else if (data.type === 'text_delta') {
+          setStreaming((prev) => (prev ? { ...prev, text: prev.text + data.delta } : prev));
+        } else if (data.type === 'cli_chunk') {
+          setStreaming((prev) => (prev ? { ...prev, cliLog: prev.cliLog + data.chunk } : prev));
+        } else if (data.type === 'done' || data.type === 'error') {
+          setStreaming(null);
+        }
+      } catch {
+        // ignore malformed ws frame
+      }
+    };
+    return () => ws.close();
+  }, [activeSession?.id]);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+K search, Escape close menus)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSidebarCollapsed(false);
+        setTimeout(() => document.getElementById('sidebar-search-input')?.focus(), 20);
+      }
+      if (e.key === 'Escape') {
+        setHandoffMenuOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    const onDocClick = (e: MouseEvent) => {
+      if (handoffRef.current && !handoffRef.current.contains(e.target as Node)) {
+        setHandoffMenuOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onDocClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onDocClick);
+    };
+  }, []);
+
+  const handleNewSession = async () => {
+    if (!activeWorkspace) return;
+    const created = await api.createSession(activeWorkspace.id, activeSession?.agentId || 'claude-cli');
+    setSessions((prev) => [created, ...prev]);
+    setActiveSessionId(created.id);
+    setActiveSection('session');
+  };
+
+  const handleDeleteSession = async (id: string) => {
+    await api.deleteSession(id);
+    await refreshAll();
+  };
+
+  const handleSelectAgent = async (agentId: string) => {
+    if (!activeSession) return;
+    const updated = await api.updateSession(activeSession.id, { agentId });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleHandoff = async (toAgentId: string) => {
+    if (!activeSession) return;
+    setHandoffMenuOpen(false);
+    const res = await api.handoff(activeSession.id, toAgentId);
+    setSessions((prev) => prev.map((s) => (s.id === res.session.id ? res.session : s)));
+    setMessages((prev) => [...prev, res.message]);
+  };
+
+  const handleCyclePermission = async () => {
+    if (!activeSession) return;
+    const next = PERM_CYCLE[(PERM_CYCLE.indexOf(activeSession.permissionMode) + 1) % PERM_CYCLE.length];
+    const updated = await api.updateSession(activeSession.id, { permissionMode: next });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleToggleMcp = async (mcpId: string) => {
+    if (!activeSession) return;
+    const exists = activeSession.activeMcpIds.includes(mcpId);
+    const next = exists
+      ? activeSession.activeMcpIds.filter((x) => x !== mcpId)
+      : [...activeSession.activeMcpIds, mcpId];
+    const updated = await api.updateSession(activeSession.id, { activeMcpIds: next });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleToggleSkill = async (skillId: string) => {
+    if (!activeSession) return;
+    const exists = activeSession.activeSkillIds.includes(skillId);
+    const next = exists
+      ? activeSession.activeSkillIds.filter((x) => x !== skillId)
+      : [...activeSession.activeSkillIds, skillId];
+    const updated = await api.updateSession(activeSession.id, { activeSkillIds: next });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleSendPrompt = async (overrideText?: string) => {
+    const text = (overrideText ?? prompt).trim();
+    if (!activeSession || !text || running) return;
+    setPrompt('');
+    setRunning(true);
+    setStreaming({ active: true, agentId: activeSession.agentId, text: '', steps: [], cliLog: '' });
+    try {
+      const res = await api.runPrompt(activeSession.id, {
+        prompt: text,
+        agentId: activeSession.agentId,
+        includeDiff,
+        skillIds: activeSession.activeSkillIds,
+      });
+      setSessions((prev) => prev.map((s) => (s.id === res.session.id ? res.session : s)));
+      setMessages((prev) => [...prev, res.userMessage, res.agentMessage]);
+    } finally {
+      setRunning(false);
+      setStreaming(null);
+    }
+  };
+
+  return (
+    <div className="flex h-dvh bg-black text-[#ECECEC] overflow-hidden">
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileMenuOpen}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        workspace={activeWorkspace}
+        sessions={sessions}
+        activeSessionId={activeSession?.id || null}
+        activeSection={activeSection}
+        agents={agents}
+        skillsCount={skills.length}
+        mcpCount={mcpServers.length}
+        memoryCount={memories.length}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onNewSession={handleNewSession}
+        onSelectSession={(id) => {
+          setActiveSessionId(id);
+          setActiveSection('session');
+        }}
+        onDeleteSession={handleDeleteSession}
+        onSelectSection={setActiveSection}
+        onQuickPickAgent={(id) => {
+          setActiveSection('session');
+          handleSelectAgent(id);
+        }}
+        daemonOnline={daemonOnline}
+      />
+
+      {activeSection !== 'session' ? (
+        <main className="flex-1 flex flex-col min-w-0 min-h-0">
+          <header className="h-[52px] px-5 border-b border-[#161616] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka navigasi"
+                className="md:hidden w-[30px] h-[30px] rounded-[7px] grid place-items-center text-[#8E8E8E] hover:bg-[#141414]"
+              >
+                <Menu size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('session')}
+                className="text-[12.5px] text-[#8E8E8E] hover:text-[#ECECEC]"
+              >
+                &lt;- Kembali ke Sesi
+              </button>
+            </div>
+          </header>
+          <ConfigViews
+            section={activeSection}
+            workspaces={workspaces}
+            activeWorkspace={activeWorkspace}
+            onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
+            agents={agents}
+            skills={skills}
+            mcpServers={mcpServers}
+            memories={memories}
+            onRefreshAll={refreshAll}
+          />
+        </main>
+      ) : (
+        <main className="flex-1 flex min-w-0 min-h-0">
+          {/* Center Column */}
+          <section className="flex-1 min-w-0 flex flex-col min-h-0 bg-black">
+            <header className="h-[52px] px-5 border-b border-[#161616] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Buka sidebar"
+                  className="md:hidden w-[30px] h-[30px] rounded-[7px] grid place-items-center text-[#8E8E8E] hover:bg-[#141414]"
+                >
+                  <Menu size={16} />
+                </button>
+                <h1 className="text-[14px] font-semibold tracking-[-0.015em] truncate">
+                  {activeSession?.title || 'Sesi Baru'}
+                </h1>
+                {activeSession?.branch && (
+                  <span className="hidden sm:inline-block font-mono text-[11px] text-[#8E8E8E] px-2 py-0.5 rounded-[5px] bg-[#0D0D0D] border border-[#161616] shrink-0">
+                    {activeSession.branch}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Chat / CLI toggle */}
+                <div className="inline-flex bg-[#0D0D0D] border border-[#161616] rounded-[7px] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('chat')}
+                    className={`px-2.5 py-1 rounded-[5px] text-[12px] font-medium transition-colors ${
+                      viewMode === 'chat' ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E] hover:text-[#ECECEC]'
+                    }`}
+                  >
+                    Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cli')}
+                    className={`px-2.5 py-1 rounded-[5px] text-[12px] font-medium transition-colors ${
+                      viewMode === 'cli' ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E] hover:text-[#ECECEC]'
+                    }`}
+                  >
+                    CLI
+                  </button>
+                </div>
+
+                {/* Handoff Dropdown */}
+                <div ref={handoffRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setHandoffMenuOpen((o) => !o)}
+                    className="h-[30px] px-2.5 rounded-[7px] bg-[#0D0D0D] border border-[#1F1F1F] hover:bg-[#141414] hover:border-[#2C2C2C] text-[12.5px] font-medium text-[#ECECEC] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <ArrowRightLeft size={12} className="text-[#8E8E8E]" />
+                    <span>Oper agent</span>
+                  </button>
+                  {handoffMenuOpen && (
+                    <div className="absolute right-0 top-[calc(100%+6px)] w-[228px] bg-[#0B0B0B] border border-[#2C2C2C] rounded-[10px] p-1.5 z-50 shadow-[0_14px_36px_rgba(0,0,0,0.8)]">
+                      <div className="px-2 py-1 text-[10.5px] text-[#555555]">Oper konteks sesi ke:</div>
+                      {agents
+                        .filter((a) => a.id !== activeSession?.agentId)
+                        .map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => handleHandoff(a.id)}
+                            className="w-full px-2 py-1.5 rounded-[7px] flex items-center gap-2 text-[12.5px] text-[#8E8E8E] hover:bg-[#141414] hover:text-[#ECECEC] text-left"
+                          >
+                            <AgentLogo logo={a.logo} size={15} />
+                            <span className="truncate">{a.name}</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setWbOpen((o) => !o)}
+                  aria-label="Buka atau tutup Workbench"
+                  className="hidden lg:grid w-[30px] h-[30px] rounded-[7px] place-items-center text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#141414]"
+                >
+                  <PanelRight size={16} />
+                </button>
+              </div>
+            </header>
+
+            <Timeline
+              messages={messages}
+              agents={agents}
+              viewMode={viewMode}
+              streaming={streaming}
+              onQuickPrompt={(text) => handleSendPrompt(text)}
+            />
+
+            <Composer
+              agents={agents}
+              selectedAgentId={activeSession?.agentId || 'claude-cli'}
+              onSelectAgent={handleSelectAgent}
+              permissionMode={activeSession?.permissionMode || 'auto-edit'}
+              onCyclePermission={handleCyclePermission}
+              includeDiff={includeDiff}
+              onToggleDiff={() => setIncludeDiff((v) => !v)}
+              mcpServers={mcpServers}
+              activeMcpIds={activeSession?.activeMcpIds || []}
+              onToggleMcp={handleToggleMcp}
+              skills={skills}
+              activeSkillIds={activeSession?.activeSkillIds || []}
+              onToggleSkill={handleToggleSkill}
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              onSubmit={() => handleSendPrompt()}
+              running={running}
+            />
+          </section>
+
+          <Workbench
+            open={wbOpen}
+            workspace={activeWorkspace}
+            sessionId={activeSession?.id || null}
+            planItems={planItems}
+            onRefreshPlan={() => refreshSessionDetails(activeSession?.id || null)}
+          />
+        </main>
+      )}
+    </div>
+  );
+}
+export default App;

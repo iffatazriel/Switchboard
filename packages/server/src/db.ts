@@ -1,0 +1,734 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import type {
+  AgentConfig,
+  McpServer,
+  MemoryEntry,
+  Message,
+  PermissionMode,
+  PlanItem,
+  Session,
+  Skill,
+  ToolStep,
+  Workspace,
+} from './types.js';
+
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DB_PATH = path.join(DATA_DIR, 'agent-hub.sqlite');
+
+export const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    logo TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    command TEXT NOT NULL DEFAULT '',
+    args_json TEXT NOT NULL DEFAULT '[]',
+    prompt_flag TEXT NOT NULL DEFAULT '',
+    base_url TEXT NOT NULL DEFAULT '',
+    api_key TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    env_json TEXT NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    is_builtin INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    branch TEXT NOT NULL DEFAULT 'main',
+    agent_id TEXT NOT NULL,
+    permission_mode TEXT NOT NULL DEFAULT 'auto-edit',
+    active_mcp_ids_json TEXT NOT NULL DEFAULT '[]',
+    active_skill_ids_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    agent_id TEXT,
+    from_agent_id TEXT,
+    content TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    cli_log TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS plan_items (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS skills (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS mcp_servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    transport TEXT NOT NULL DEFAULT 'stdio',
+    command TEXT NOT NULL DEFAULT '',
+    args_json TEXT NOT NULL DEFAULT '[]',
+    url TEXT NOT NULL DEFAULT '',
+    env_json TEXT NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS memory_entries (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL DEFAULT 'global',
+    workspace_id TEXT,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+`);
+
+export function uid(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function safeJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+// Seed built-in agent definitions (idempotent)
+const BUILTIN_AGENTS: Omit<AgentConfig, 'apiKey' | 'env'>[] = [
+  {
+    id: 'claude-cli',
+    name: 'Claude Code',
+    logo: 'claude',
+    kind: 'cli',
+    command: 'claude',
+    args: ['--print'],
+    promptFlag: '',
+    baseUrl: '',
+    model: '',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'codex-cli',
+    name: 'Codex',
+    logo: 'codex',
+    kind: 'cli',
+    command: 'codex',
+    args: ['exec'],
+    promptFlag: '',
+    baseUrl: '',
+    model: '',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'gemini-cli',
+    name: 'Gemini CLI',
+    logo: 'gemini',
+    kind: 'cli',
+    command: 'gemini',
+    args: [],
+    promptFlag: '-p',
+    baseUrl: '',
+    model: '',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'opencode-cli',
+    name: 'OpenCode',
+    logo: 'opencode',
+    kind: 'acp',
+    command: 'opencode',
+    args: ['run'],
+    promptFlag: '',
+    baseUrl: '',
+    model: '',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'ollama-api',
+    name: 'Ollama',
+    logo: 'ollama',
+    kind: 'api',
+    command: '',
+    args: [],
+    promptFlag: '',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'qwen2.5-coder:latest',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'openrouter-api',
+    name: 'OpenRouter',
+    logo: 'openrouter',
+    kind: 'api',
+    command: '',
+    args: [],
+    promptFlag: '',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'anthropic/claude-sonnet-4',
+    enabled: true,
+    isBuiltin: true,
+  },
+];
+
+const insertAgentStmt = db.prepare(`
+  INSERT OR IGNORE INTO agents (
+    id, name, logo, kind, command, args_json, prompt_flag, base_url, api_key, model, env_json, enabled, is_builtin
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`);
+
+for (const a of BUILTIN_AGENTS) {
+  insertAgentStmt.run(
+    a.id,
+    a.name,
+    a.logo,
+    a.kind,
+    a.command,
+    JSON.stringify(a.args),
+    a.promptFlag,
+    a.baseUrl,
+    '',
+    a.model,
+    '{}',
+    a.enabled ? 1 : 0,
+    1
+  );
+}
+
+// Ensure at least one real workspace exists (defaults to project root)
+const wsCount = (db.prepare('SELECT COUNT(*) as c FROM workspaces').get() as { c: number }).c;
+if (wsCount === 0) {
+  const defaultPath = path.resolve(process.cwd(), '../..');
+  const resolved = fs.existsSync(defaultPath) ? defaultPath : process.cwd();
+  const wsId = uid('ws');
+  db.prepare('INSERT INTO workspaces (id, name, path, created_at) VALUES (?, ?, ?, ?)').run(
+    wsId,
+    path.basename(resolved),
+    resolved,
+    now()
+  );
+  // Create 1 clean initial session
+  const sessId = uid('sess');
+  db.prepare(`
+    INSERT INTO sessions (id, workspace_id, title, branch, agent_id, permission_mode, active_mcp_ids_json, active_skill_ids_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)
+  `).run(sessId, wsId, 'Sesi Baru', 'master', 'claude-cli', 'auto-edit', now(), now());
+}
+
+// =========================================================================
+// REPOSITORY HELPERS
+// =========================================================================
+
+export function listWorkspaces(): Workspace[] {
+  const rows = db.prepare('SELECT * FROM workspaces ORDER BY created_at ASC').all() as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    path: String(r.path),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function getWorkspace(id: string): Workspace | null {
+  const r = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    path: String(r.path),
+    createdAt: String(r.created_at),
+  };
+}
+
+export function addWorkspace(dirPath: string, name?: string): Workspace {
+  const resolved = path.resolve(dirPath);
+  const existing = db.prepare('SELECT * FROM workspaces WHERE path = ?').get(resolved) as Record<string, unknown> | undefined;
+  if (existing) {
+    return {
+      id: String(existing.id),
+      name: String(existing.name),
+      path: String(existing.path),
+      createdAt: String(existing.created_at),
+    };
+  }
+  const id = uid('ws');
+  const wsName = (name?.trim() || path.basename(resolved)) || 'workspace';
+  const createdAt = now();
+  db.prepare('INSERT INTO workspaces (id, name, path, created_at) VALUES (?, ?, ?, ?)').run(id, wsName, resolved, createdAt);
+  return { id, name: wsName, path: resolved, createdAt };
+}
+
+export function listAgents(): AgentConfig[] {
+  const rows = db.prepare('SELECT * FROM agents ORDER BY is_builtin DESC, name ASC').all() as Record<string, unknown>[];
+  return rows.map(mapAgent);
+}
+
+export function getAgent(id: string): AgentConfig | null {
+  const r = db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? mapAgent(r) : null;
+}
+
+function mapAgent(r: Record<string, unknown>): AgentConfig {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    logo: String(r.logo),
+    kind: String(r.kind) as AgentConfig['kind'],
+    command: String(r.command),
+    args: safeJson<string[]>(r.args_json, []),
+    promptFlag: String(r.prompt_flag),
+    baseUrl: String(r.base_url),
+    apiKey: String(r.api_key),
+    model: String(r.model),
+    env: safeJson<Record<string, string>>(r.env_json, {}),
+    enabled: Boolean(r.enabled),
+    isBuiltin: Boolean(r.is_builtin),
+  };
+}
+
+export function upsertAgent(input: Partial<AgentConfig> & { name: string; kind: AgentConfig['kind'] }): AgentConfig {
+  const id = input.id?.trim() || uid('agent');
+  const existing = getAgent(id);
+  const merged: AgentConfig = {
+    id,
+    name: input.name.trim(),
+    logo: input.logo || existing?.logo || (input.kind === 'api' ? 'openrouter' : 'opencode'),
+    kind: input.kind,
+    command: input.command ?? existing?.command ?? '',
+    args: input.args ?? existing?.args ?? [],
+    promptFlag: input.promptFlag ?? existing?.promptFlag ?? '',
+    baseUrl: input.baseUrl ?? existing?.baseUrl ?? '',
+    apiKey: input.apiKey !== undefined ? input.apiKey : (existing?.apiKey ?? ''),
+    model: input.model ?? existing?.model ?? '',
+    env: input.env ?? existing?.env ?? {},
+    enabled: input.enabled ?? existing?.enabled ?? true,
+    isBuiltin: existing?.isBuiltin ?? false,
+  };
+
+  db.prepare(`
+    INSERT INTO agents (id, name, logo, kind, command, args_json, prompt_flag, base_url, api_key, model, env_json, enabled, is_builtin)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      logo = excluded.logo,
+      kind = excluded.kind,
+      command = excluded.command,
+      args_json = excluded.args_json,
+      prompt_flag = excluded.prompt_flag,
+      base_url = excluded.base_url,
+      api_key = excluded.api_key,
+      model = excluded.model,
+      env_json = excluded.env_json,
+      enabled = excluded.enabled
+  `).run(
+    merged.id,
+    merged.name,
+    merged.logo,
+    merged.kind,
+    merged.command,
+    JSON.stringify(merged.args),
+    merged.promptFlag,
+    merged.baseUrl,
+    merged.apiKey,
+    merged.model,
+    JSON.stringify(merged.env),
+    merged.enabled ? 1 : 0,
+    merged.isBuiltin ? 1 : 0
+  );
+  return merged;
+}
+
+export function deleteAgent(id: string): boolean {
+  const res = db.prepare('DELETE FROM agents WHERE id = ? AND is_builtin = 0').run(id);
+  return res.changes > 0;
+}
+
+export function listSessions(workspaceId?: string): Session[] {
+  const rows = (
+    workspaceId
+      ? db.prepare('SELECT * FROM sessions WHERE workspace_id = ? ORDER BY updated_at DESC').all(workspaceId)
+      : db.prepare('SELECT * FROM sessions ORDER BY updated_at DESC').all()
+  ) as Record<string, unknown>[];
+  return rows.map(mapSession);
+}
+
+export function getSession(id: string): Session | null {
+  const r = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? mapSession(r) : null;
+}
+
+function mapSession(r: Record<string, unknown>): Session {
+  return {
+    id: String(r.id),
+    workspaceId: String(r.workspace_id),
+    title: String(r.title),
+    branch: String(r.branch),
+    agentId: String(r.agent_id),
+    permissionMode: String(r.permission_mode) as PermissionMode,
+    activeMcpIds: safeJson<string[]>(r.active_mcp_ids_json, []),
+    activeSkillIds: safeJson<string[]>(r.active_skill_ids_json, []),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+export function createSession(input: {
+  workspaceId: string;
+  title?: string;
+  branch?: string;
+  agentId?: string;
+}): Session {
+  const id = uid('sess');
+  const ts = now();
+  const title = input.title?.trim() || 'Sesi Baru';
+  const branch = input.branch?.trim() || 'main';
+  const agentId = input.agentId || 'claude-cli';
+  // Enable currently enabled MCP servers by default for new sessions
+  const enabledMcps = listMcpServers().filter((m) => m.enabled).map((m) => m.id);
+  db.prepare(`
+    INSERT INTO sessions (id, workspace_id, title, branch, agent_id, permission_mode, active_mcp_ids_json, active_skill_ids_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'auto-edit', ?, '[]', ?, ?)
+  `).run(id, input.workspaceId, title, branch, agentId, JSON.stringify(enabledMcps), ts, ts);
+  return getSession(id)!;
+}
+
+export function updateSession(
+  id: string,
+  patch: Partial<Pick<Session, 'title' | 'branch' | 'agentId' | 'permissionMode' | 'activeMcpIds' | 'activeSkillIds'>>
+): Session | null {
+  const cur = getSession(id);
+  if (!cur) return null;
+  const next: Session = {
+    ...cur,
+    ...patch,
+    updatedAt: now(),
+  };
+  db.prepare(`
+    UPDATE sessions
+    SET title = ?, branch = ?, agent_id = ?, permission_mode = ?, active_mcp_ids_json = ?, active_skill_ids_json = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    next.title,
+    next.branch,
+    next.agentId,
+    next.permissionMode,
+    JSON.stringify(next.activeMcpIds),
+    JSON.stringify(next.activeSkillIds),
+    next.updatedAt,
+    id
+  );
+  return next;
+}
+
+export function deleteSession(id: string): boolean {
+  const res = db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  return res.changes > 0;
+}
+
+export function listMessages(sessionId: string): Message[] {
+  const rows = db
+    .prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC')
+    .all(sessionId) as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    sessionId: String(r.session_id),
+    role: String(r.role) as Message['role'],
+    agentId: r.agent_id ? String(r.agent_id) : null,
+    fromAgentId: r.from_agent_id ? String(r.from_agent_id) : null,
+    content: String(r.content),
+    steps: safeJson<ToolStep[]>(r.steps_json, []),
+    cliLog: String(r.cli_log || ''),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function addMessage(input: {
+  sessionId: string;
+  role: Message['role'];
+  agentId?: string | null;
+  fromAgentId?: string | null;
+  content: string;
+  steps?: ToolStep[];
+  cliLog?: string;
+}): Message {
+  const id = uid('msg');
+  const createdAt = now();
+  db.prepare(`
+    INSERT INTO messages (id, session_id, role, agent_id, from_agent_id, content, steps_json, cli_log, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    input.sessionId,
+    input.role,
+    input.agentId ?? null,
+    input.fromAgentId ?? null,
+    input.content,
+    JSON.stringify(input.steps ?? []),
+    input.cliLog ?? '',
+    createdAt
+  );
+  db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(createdAt, input.sessionId);
+  return {
+    id,
+    sessionId: input.sessionId,
+    role: input.role,
+    agentId: input.agentId ?? null,
+    fromAgentId: input.fromAgentId ?? null,
+    content: input.content,
+    steps: input.steps ?? [],
+    cliLog: input.cliLog ?? '',
+    createdAt,
+  };
+}
+
+// Plan items
+export function listPlanItems(sessionId: string): PlanItem[] {
+  const rows = db
+    .prepare('SELECT * FROM plan_items WHERE session_id = ? ORDER BY sort_order ASC, id ASC')
+    .all(sessionId) as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    sessionId: String(r.session_id),
+    text: String(r.text),
+    done: Boolean(r.done),
+    sortOrder: Number(r.sort_order),
+  }));
+}
+
+export function addPlanItem(sessionId: string, text: string): PlanItem {
+  const id = uid('plan');
+  const maxOrder = (
+    db.prepare('SELECT COALESCE(MAX(sort_order), 0) as m FROM plan_items WHERE session_id = ?').get(sessionId) as {
+      m: number;
+    }
+  ).m;
+  db.prepare('INSERT INTO plan_items (id, session_id, text, done, sort_order) VALUES (?, ?, ?, 0, ?)').run(
+    id,
+    sessionId,
+    text.trim(),
+    maxOrder + 1
+  );
+  return { id, sessionId, text: text.trim(), done: false, sortOrder: maxOrder + 1 };
+}
+
+export function togglePlanItem(id: string, done: boolean): boolean {
+  const res = db.prepare('UPDATE plan_items SET done = ? WHERE id = ?').run(done ? 1 : 0, id);
+  return res.changes > 0;
+}
+
+export function deletePlanItem(id: string): boolean {
+  const res = db.prepare('DELETE FROM plan_items WHERE id = ?').run(id);
+  return res.changes > 0;
+}
+
+// Skills
+export function listSkills(): Skill[] {
+  const rows = db.prepare('SELECT * FROM skills ORDER BY created_at DESC').all() as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    slug: String(r.slug),
+    name: String(r.name),
+    description: String(r.description),
+    content: String(r.content),
+    enabled: Boolean(r.enabled),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function upsertSkill(input: Partial<Skill> & { slug: string; name: string; content: string }): Skill {
+  const id = input.id?.trim() || uid('skill');
+  const slug = input.slug
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+/, '')
+    .replace(/[^a-z0-9-_]/g, '-');
+  const createdAt = input.createdAt || now();
+  const enabled = input.enabled ?? true;
+  db.prepare(`
+    INSERT INTO skills (id, slug, name, description, content, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      slug = excluded.slug,
+      name = excluded.name,
+      description = excluded.description,
+      content = excluded.content,
+      enabled = excluded.enabled
+  `).run(id, slug, input.name.trim(), (input.description || '').trim(), input.content, enabled ? 1 : 0, createdAt);
+  return { id, slug, name: input.name.trim(), description: (input.description || '').trim(), content: input.content, enabled, createdAt };
+}
+
+export function deleteSkill(id: string): boolean {
+  return db.prepare('DELETE FROM skills WHERE id = ?').run(id).changes > 0;
+}
+
+// MCP Servers
+export function listMcpServers(): McpServer[] {
+  const rows = db.prepare('SELECT * FROM mcp_servers ORDER BY created_at DESC').all() as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    transport: String(r.transport) as McpServer['transport'],
+    command: String(r.command),
+    args: safeJson<string[]>(r.args_json, []),
+    url: String(r.url),
+    env: safeJson<Record<string, string>>(r.env_json, {}),
+    enabled: Boolean(r.enabled),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function upsertMcpServer(input: Partial<McpServer> & { name: string; transport: 'stdio' | 'sse' }): McpServer {
+  const id = input.id?.trim() || uid('mcp');
+  const createdAt = input.createdAt || now();
+  const enabled = input.enabled ?? true;
+  const item: McpServer = {
+    id,
+    name: input.name.trim(),
+    transport: input.transport,
+    command: (input.command || '').trim(),
+    args: input.args ?? [],
+    url: (input.url || '').trim(),
+    env: input.env ?? {},
+    enabled,
+    createdAt,
+  };
+  db.prepare(`
+    INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      transport = excluded.transport,
+      command = excluded.command,
+      args_json = excluded.args_json,
+      url = excluded.url,
+      env_json = excluded.env_json,
+      enabled = excluded.enabled
+  `).run(
+    item.id,
+    item.name,
+    item.transport,
+    item.command,
+    JSON.stringify(item.args),
+    item.url,
+    JSON.stringify(item.env),
+    item.enabled ? 1 : 0,
+    item.createdAt
+  );
+  return item;
+}
+
+export function deleteMcpServer(id: string): boolean {
+  return db.prepare('DELETE FROM mcp_servers WHERE id = ?').run(id).changes > 0;
+}
+
+// Memory entries
+export function listMemoryEntries(workspaceId?: string): MemoryEntry[] {
+  const rows = (
+    workspaceId
+      ? db
+          .prepare('SELECT * FROM memory_entries WHERE scope = ? OR workspace_id = ? ORDER BY updated_at DESC')
+          .all('global', workspaceId)
+      : db.prepare('SELECT * FROM memory_entries ORDER BY updated_at DESC').all()
+  ) as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    scope: String(r.scope) as MemoryEntry['scope'],
+    workspaceId: r.workspace_id ? String(r.workspace_id) : null,
+    title: String(r.title),
+    content: String(r.content),
+    tags: String(r.tags || ''),
+    updatedAt: String(r.updated_at),
+  }));
+}
+
+export function upsertMemoryEntry(input: Partial<MemoryEntry> & { title: string; content: string }): MemoryEntry {
+  const id = input.id?.trim() || uid('mem');
+  const updatedAt = now();
+  const scope = input.scope === 'workspace' ? 'workspace' : 'global';
+  const workspaceId = scope === 'workspace' ? (input.workspaceId ?? null) : null;
+  const tags = (input.tags || '').trim();
+  db.prepare(`
+    INSERT INTO memory_entries (id, scope, workspace_id, title, content, tags, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      scope = excluded.scope,
+      workspace_id = excluded.workspace_id,
+      title = excluded.title,
+      content = excluded.content,
+      tags = excluded.tags,
+      updated_at = excluded.updated_at
+  `).run(id, scope, workspaceId, input.title.trim(), input.content, tags, updatedAt);
+  return { id, scope, workspaceId, title: input.title.trim(), content: input.content, tags, updatedAt };
+}
+
+export function deleteMemoryEntry(id: string): boolean {
+  return db.prepare('DELETE FROM memory_entries WHERE id = ?').run(id).changes > 0;
+}
+
+// Settings
+export function getAllSettings(): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+export function setSettings(entries: Record<string, string>): Record<string, string> {
+  const stmt = db.prepare(`
+    INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+  for (const [k, v] of Object.entries(entries)) {
+    stmt.run(k, String(v));
+  }
+  return getAllSettings();
+}

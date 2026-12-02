@@ -2,17 +2,21 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type {
-  AgentConfig,
-  McpServer,
-  MemoryEntry,
-  Message,
-  PermissionMode,
-  PlanItem,
-  Session,
-  Skill,
-  ToolStep,
-  Workspace,
+import {
+  DEFAULT_CAPABILITIES,
+  type AgentCapabilities,
+  type AgentConfig,
+  type ImageAttachment,
+  type McpServer,
+  type MemoryEntry,
+  type Message,
+  type PermissionMode,
+  type PlanItem,
+  type ReasoningEffort,
+  type Session,
+  type Skill,
+  type ToolStep,
+  type Workspace,
 } from './types.js';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -127,6 +131,11 @@ db.exec(`
 for (const alter of [
   "ALTER TABLE skills ADD COLUMN source_repo TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE mcp_servers ADD COLUMN source_repo TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE agents ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT '{}'",
+  "ALTER TABLE sessions ADD COLUMN model_override TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT 'medium'",
+  "ALTER TABLE sessions ADD COLUMN worktree_path TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'",
 ]) {
   try {
     db.exec(alter);
@@ -153,7 +162,7 @@ function safeJson<T>(raw: unknown, fallback: T): T {
 }
 
 // Seed built-in agent definitions (idempotent)
-const BUILTIN_AGENTS: Omit<AgentConfig, 'apiKey' | 'env'>[] = [
+const BUILTIN_AGENTS: Omit<AgentConfig, 'apiKey' | 'env' | 'capabilities'>[] = [
   {
     id: 'claude-cli',
     name: 'Claude Code',
@@ -162,6 +171,19 @@ const BUILTIN_AGENTS: Omit<AgentConfig, 'apiKey' | 'env'>[] = [
     command: 'claude',
     args: ['--print'],
     promptFlag: '',
+    baseUrl: '',
+    model: '',
+    enabled: true,
+    isBuiltin: true,
+  },
+  {
+    id: 'commandcode-cli',
+    name: 'Command Code',
+    logo: 'commandcode',
+    kind: 'acp',
+    command: 'cmd',
+    args: ['--headless'],
+    promptFlag: '-p',
     baseUrl: '',
     model: '',
     enabled: true,
@@ -332,6 +354,7 @@ export function getAgent(id: string): AgentConfig | null {
 }
 
 function mapAgent(r: Record<string, unknown>): AgentConfig {
+  const rawCaps = safeJson<Partial<AgentCapabilities>>(r.capabilities_json, {});
   return {
     id: String(r.id),
     name: String(r.name),
@@ -344,6 +367,7 @@ function mapAgent(r: Record<string, unknown>): AgentConfig {
     apiKey: String(r.api_key),
     model: String(r.model),
     env: safeJson<Record<string, string>>(r.env_json, {}),
+    capabilities: { ...DEFAULT_CAPABILITIES, ...rawCaps },
     enabled: Boolean(r.enabled),
     isBuiltin: Boolean(r.is_builtin),
   };
@@ -364,13 +388,18 @@ export function upsertAgent(input: Partial<AgentConfig> & { name: string; kind: 
     apiKey: input.apiKey !== undefined ? input.apiKey : (existing?.apiKey ?? ''),
     model: input.model ?? existing?.model ?? '',
     env: input.env ?? existing?.env ?? {},
+    capabilities: {
+      ...DEFAULT_CAPABILITIES,
+      ...(existing?.capabilities ?? {}),
+      ...(input.capabilities ?? {}),
+    },
     enabled: input.enabled ?? existing?.enabled ?? true,
     isBuiltin: existing?.isBuiltin ?? false,
   };
 
   db.prepare(`
-    INSERT INTO agents (id, name, logo, kind, command, args_json, prompt_flag, base_url, api_key, model, env_json, enabled, is_builtin)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO agents (id, name, logo, kind, command, args_json, prompt_flag, base_url, api_key, model, env_json, capabilities_json, enabled, is_builtin)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       logo = excluded.logo,
@@ -382,6 +411,7 @@ export function upsertAgent(input: Partial<AgentConfig> & { name: string; kind: 
       api_key = excluded.api_key,
       model = excluded.model,
       env_json = excluded.env_json,
+      capabilities_json = excluded.capabilities_json,
       enabled = excluded.enabled
   `).run(
     merged.id,
@@ -395,6 +425,7 @@ export function upsertAgent(input: Partial<AgentConfig> & { name: string; kind: 
     merged.apiKey,
     merged.model,
     JSON.stringify(merged.env),
+    JSON.stringify(merged.capabilities),
     merged.enabled ? 1 : 0,
     merged.isBuiltin ? 1 : 0
   );
@@ -427,6 +458,9 @@ function mapSession(r: Record<string, unknown>): Session {
     title: String(r.title),
     branch: String(r.branch),
     agentId: String(r.agent_id),
+    modelOverride: String(r.model_override || ''),
+    reasoningEffort: (String(r.reasoning_effort || 'medium') as ReasoningEffort) || 'medium',
+    worktreePath: String(r.worktree_path || ''),
     permissionMode: String(r.permission_mode) as PermissionMode,
     activeMcpIds: safeJson<string[]>(r.active_mcp_ids_json, []),
     activeSkillIds: safeJson<string[]>(r.active_skill_ids_json, []),
@@ -457,7 +491,20 @@ export function createSession(input: {
 
 export function updateSession(
   id: string,
-  patch: Partial<Pick<Session, 'title' | 'branch' | 'agentId' | 'permissionMode' | 'activeMcpIds' | 'activeSkillIds'>>
+  patch: Partial<
+    Pick<
+      Session,
+      | 'title'
+      | 'branch'
+      | 'agentId'
+      | 'modelOverride'
+      | 'reasoningEffort'
+      | 'worktreePath'
+      | 'permissionMode'
+      | 'activeMcpIds'
+      | 'activeSkillIds'
+    >
+  >
 ): Session | null {
   const cur = getSession(id);
   if (!cur) return null;
@@ -468,12 +515,15 @@ export function updateSession(
   };
   db.prepare(`
     UPDATE sessions
-    SET title = ?, branch = ?, agent_id = ?, permission_mode = ?, active_mcp_ids_json = ?, active_skill_ids_json = ?, updated_at = ?
+    SET title = ?, branch = ?, agent_id = ?, model_override = ?, reasoning_effort = ?, worktree_path = ?, permission_mode = ?, active_mcp_ids_json = ?, active_skill_ids_json = ?, updated_at = ?
     WHERE id = ?
   `).run(
     next.title,
     next.branch,
     next.agentId,
+    next.modelOverride,
+    next.reasoningEffort,
+    next.worktreePath,
     next.permissionMode,
     JSON.stringify(next.activeMcpIds),
     JSON.stringify(next.activeSkillIds),
@@ -501,6 +551,7 @@ export function listMessages(sessionId: string): Message[] {
     content: String(r.content),
     steps: safeJson<ToolStep[]>(r.steps_json, []),
     cliLog: String(r.cli_log || ''),
+    attachments: safeJson<ImageAttachment[]>(r.attachments_json, []),
     createdAt: String(r.created_at),
   }));
 }
@@ -513,12 +564,13 @@ export function addMessage(input: {
   content: string;
   steps?: ToolStep[];
   cliLog?: string;
+  attachments?: ImageAttachment[];
 }): Message {
   const id = uid('msg');
   const createdAt = now();
   db.prepare(`
-    INSERT INTO messages (id, session_id, role, agent_id, from_agent_id, content, steps_json, cli_log, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (id, session_id, role, agent_id, from_agent_id, content, steps_json, cli_log, attachments_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     input.sessionId,
@@ -528,6 +580,7 @@ export function addMessage(input: {
     input.content,
     JSON.stringify(input.steps ?? []),
     input.cliLog ?? '',
+    JSON.stringify(input.attachments ?? []),
     createdAt
   );
   db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(createdAt, input.sessionId);
@@ -540,6 +593,7 @@ export function addMessage(input: {
     content: input.content,
     steps: input.steps ?? [],
     cliLog: input.cliLog ?? '',
+    attachments: input.attachments ?? [],
     createdAt,
   };
 }

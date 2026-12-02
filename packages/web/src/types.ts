@@ -1,5 +1,37 @@
 export type AgentKind = 'cli' | 'acp' | 'api';
 export type PermissionMode = 'ask' | 'auto-edit' | 'full-auto';
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'max';
+
+export interface AgentCapabilities {
+  readFiles: boolean;
+  editFiles: boolean;
+  runShell: boolean;
+  webFetch: boolean;
+  mcpTools: boolean;
+  vision: boolean;
+}
+
+export const DEFAULT_CAPABILITIES: AgentCapabilities = {
+  readFiles: true,
+  editFiles: true,
+  runShell: true,
+  webFetch: true,
+  mcpTools: true,
+  vision: true,
+};
+
+export interface ImageAttachment {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
+export interface ModelOption {
+  id: string;
+  name: string;
+  provider?: string;
+  contextLength?: number;
+}
 
 export interface Workspace {
   id: string;
@@ -28,6 +60,7 @@ export interface AgentConfig {
   hasApiKey?: boolean;
   model: string;
   env: Record<string, string>;
+  capabilities: AgentCapabilities;
   enabled: boolean;
   isBuiltin: boolean;
   detection?: AgentDetection;
@@ -39,6 +72,9 @@ export interface Session {
   title: string;
   branch: string;
   agentId: string;
+  modelOverride: string;
+  reasoningEffort: ReasoningEffort;
+  worktreePath: string;
   permissionMode: PermissionMode;
   activeMcpIds: string[];
   activeSkillIds: string[];
@@ -64,6 +100,7 @@ export interface Message {
   content: string;
   steps: ToolStep[];
   cliLog: string;
+  attachments?: ImageAttachment[];
   createdAt: string;
 }
 

@@ -1,7 +1,30 @@
-import { spawn } from 'node:child_process';
-import { getGitDiff } from '../git.js';
-import type { AgentConfig, McpServer, MemoryEntry, Message, Session, Skill, ToolStep } from '../types.js';
+import { exec, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { getGitDiff, listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile } from '../git.js';
+import type {
+  AgentConfig,
+  ImageAttachment,
+  McpServer,
+  MemoryEntry,
+  Message,
+  Session,
+  Skill,
+  ToolStep,
+} from '../types.js';
 import { detectAgent } from './detector.js';
+
+const execAsync = promisify(exec);
+
+// Track active runs per session so user can Stop/Cancel anytime
+const activeRuns = new Map<string, { abort: () => void }>();
+
+export function stopSessionRun(sessionId: string): boolean {
+  const run = activeRuns.get(sessionId);
+  if (!run) return false;
+  run.abort();
+  activeRuns.delete(sessionId);
+  return true;
+}
 
 export interface RunContext {
   session: Session;
@@ -9,6 +32,7 @@ export interface RunContext {
   agent: AgentConfig;
   prompt: string;
   includeDiff: boolean;
+  attachments?: ImageAttachment[];
   history: Message[];
   skills: Skill[];
   mcps: McpServer[];
@@ -31,6 +55,40 @@ export async function buildPromptContext(ctx: RunContext): Promise<{
 }> {
   const sections: string[] = [];
   const steps: ToolStep[] = [];
+  const caps = ctx.agent.capabilities;
+
+  // Capabilities + Reasoning Effort directives
+  const enabledCaps = Object.entries(caps)
+    .filter(([, v]) => v)
+    .map(([k]) => k);
+  sections.push(
+    `## Session Controls\n- Workspace: ${ctx.workspacePath}\n- Branch: ${ctx.session.branch}\n- Permission Mode: ${ctx.session.permissionMode}\n- Reasoning Effort: ${ctx.session.reasoningEffort}\n- Enabled Capabilities: ${enabledCaps.join(', ') || 'chat-only'}`
+  );
+
+  // @file mentions auto-injection
+  const mentionedFiles = Array.from(ctx.prompt.matchAll(/@([a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+)/g)).map((m) => m[1]);
+  const uniqueMentions = [...new Set(mentionedFiles)].slice(0, 6);
+  if (uniqueMentions.length > 0 && caps.readFiles) {
+    const fileBlocks: string[] = [];
+    for (const rel of uniqueMentions) {
+      const read = readWorkspaceFile(ctx.workspacePath, rel);
+      if (read.ok) {
+        const clipped = read.content.slice(0, 12000);
+        fileBlocks.push(`### @${rel}\n\`\`\`\n${clipped}\n\`\`\``);
+        steps.push({
+          id: `ctx_file_${Date.now()}_${rel}`,
+          kind: 'read',
+          label: 'Read',
+          target: rel,
+          meta: `${clipped.split('\n').length} lines`,
+          output: clipped.slice(0, 1800),
+        });
+      }
+    }
+    if (fileBlocks.length > 0) {
+      sections.push(`## Mentioned Files\n${fileBlocks.join('\n\n')}`);
+    }
+  }
 
   if (ctx.memories.length > 0) {
     sections.push(
@@ -62,7 +120,7 @@ export async function buildPromptContext(ctx: RunContext): Promise<{
     });
   }
 
-  if (ctx.mcps.length > 0) {
+  if (ctx.mcps.length > 0 && caps.mcpTools) {
     sections.push(
       '## Configured MCP Servers for this Session\n' +
         ctx.mcps
@@ -85,7 +143,7 @@ export async function buildPromptContext(ctx: RunContext): Promise<{
     });
   }
 
-  if (ctx.includeDiff) {
+  if (ctx.includeDiff && caps.readFiles) {
     const diff = await getGitDiff(ctx.workspacePath);
     if (diff.trim()) {
       const clipped = diff.slice(0, 12000);
@@ -135,10 +193,14 @@ export async function runAgent(ctx: RunContext): Promise<{
     ctx.onStream({ type: 'step', sessionId: ctx.session.id, step: s });
   }
 
-  if (ctx.agent.kind === 'api') {
-    return runOpenAiCompatibleApi(ctx, systemContext, steps);
+  try {
+    if (ctx.agent.kind === 'api') {
+      return await runOpenAiCompatibleApi(ctx, systemContext, steps);
+    }
+    return await runLocalCliAgent(ctx, composedPrompt, steps);
+  } finally {
+    activeRuns.delete(ctx.session.id);
   }
-  return runLocalCliAgent(ctx, composedPrompt, steps);
 }
 
 async function runLocalCliAgent(
@@ -151,7 +213,7 @@ async function runLocalCliAgent(
     const msg =
       `Binary lokal \`${ctx.agent.command}\` belum ditemukan di PATH mesin ini.\n\n` +
       `Cara mengaktifkan **${ctx.agent.name}**:\n` +
-      `1. Install CLI \`${ctx.agent.command}\` di mesin lokal, atau\n` +
+      `1. Install CLI \`${ctx.agent.command}\` dan login akun langganan di mesin lokal, atau\n` +
       `2. Buka menu **Settings -> Agents** untuk arahkan path binary custom / ganti ke agent CLI lain atau API (Ollama / OpenRouter).`;
     const cliLog = `[agent-hub] binary '${ctx.agent.command}' tidak ditemukan di PATH.`;
     ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: cliLog + '\n' });
@@ -160,7 +222,11 @@ async function runLocalCliAgent(
     return { content: msg, steps, cliLog };
   }
 
+  const effectiveModel = ctx.session.modelOverride || ctx.agent.model;
   const args = [...ctx.agent.args];
+  if (effectiveModel && effectiveModel !== 'default' && !args.includes('--model') && !args.includes('-m')) {
+    args.push('--model', effectiveModel);
+  }
   if (ctx.agent.promptFlag) {
     args.push(ctx.agent.promptFlag, composedPrompt);
   } else {
@@ -172,12 +238,12 @@ async function runLocalCliAgent(
     kind: 'run',
     label: 'CLI',
     target: `${ctx.agent.command} ${ctx.agent.args.join(' ')}`.trim(),
-    meta: 'running',
+    meta: `${ctx.session.reasoningEffort} · running`,
   };
   steps.push(runStep);
   ctx.onStream({ type: 'step', sessionId: ctx.session.id, step: runStep });
 
-  const headerLog = `[agent-hub:cli] cwd=${ctx.workspacePath}\n$ ${detection.resolvedPath} ${ctx.agent.args.join(' ')}\n`;
+  const headerLog = `[agent-hub:cli] cwd=${ctx.workspacePath} effort=${ctx.session.reasoningEffort}\n$ ${detection.resolvedPath} ${ctx.agent.args.join(' ')}\n`;
   ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: headerLog });
 
   return new Promise((resolve) => {
@@ -185,11 +251,23 @@ async function runLocalCliAgent(
     let stdoutBuf = '';
     let stderrBuf = '';
     let cliLog = headerLog;
+    let aborted = false;
 
     const child = spawn(detection.resolvedPath!, args, {
       cwd: ctx.workspacePath,
-      env: { ...process.env, ...ctx.agent.env },
+      env: {
+        ...process.env,
+        ...ctx.agent.env,
+        AGENT_HUB_REASONING_EFFORT: ctx.session.reasoningEffort,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    activeRuns.set(ctx.session.id, {
+      abort: () => {
+        aborted = true;
+        child.kill('SIGTERM');
+      },
     });
 
     child.stdout.on('data', (chunk: Buffer) => {
@@ -218,17 +296,137 @@ async function runLocalCliAgent(
 
     child.on('close', (code) => {
       const secs = ((Date.now() - started) / 1000).toFixed(1);
-      runStep.meta = `exit ${code ?? 0} · ${secs}s`;
+      runStep.meta = aborted ? `dihentikan · ${secs}s` : `exit ${code ?? 0} · ${secs}s`;
       runStep.output = (stdoutBuf || stderrBuf).slice(0, 4000);
-      const finalContent =
-        stdoutBuf.trim() ||
-        (stderrBuf.trim()
-          ? `Proses selesai (exit ${code ?? 0}):\n\`\`\`\n${stderrBuf.trim().slice(0, 2000)}\n\`\`\``
-          : `Proses selesai (exit ${code ?? 0}) tanpa output.`);
+      const finalContent = aborted
+        ? `${stdoutBuf.trim()}${stdoutBuf.trim() ? '\n\n' : ''}_(Dihentikan oleh user)_`
+        : stdoutBuf.trim() ||
+          (stderrBuf.trim()
+            ? `Proses selesai (exit ${code ?? 0}):\n\`\`\`\n${stderrBuf.trim().slice(0, 2000)}\n\`\`\``
+            : `Proses selesai (exit ${code ?? 0}) tanpa output.`);
       ctx.onStream({ type: 'done', sessionId: ctx.session.id, content: finalContent, steps, cliLog });
       resolve({ content: finalContent, steps, cliLog });
     });
   });
+}
+
+// Build OpenAI function-calling tools governed by agent capabilities
+function buildAgentTools(agent: AgentConfig) {
+  const tools: unknown[] = [];
+  if (agent.capabilities.readFiles) {
+    tools.push(
+      {
+        type: 'function',
+        function: {
+          name: 'list_files',
+          description: 'List project files in the workspace directory.',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'read_file',
+          description: 'Read a text file relative to the workspace root.',
+          parameters: {
+            type: 'object',
+            properties: { path: { type: 'string', description: 'Relative file path' } },
+            required: ['path'],
+          },
+        },
+      }
+    );
+  }
+  if (agent.capabilities.editFiles) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'write_file',
+        description: 'Create or overwrite a file relative to the workspace root.',
+        parameters: {
+          type: 'object',
+          properties: {
+            path: { type: 'string' },
+            content: { type: 'string' },
+          },
+          required: ['path', 'content'],
+        },
+      },
+    });
+  }
+  if (agent.capabilities.runShell) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: 'run_shell',
+        description: 'Execute a shell command inside the workspace directory.',
+        parameters: {
+          type: 'object',
+          properties: { command: { type: 'string' } },
+          required: ['command'],
+        },
+      },
+    });
+  }
+  return tools;
+}
+
+async function executeAgentTool(
+  workspacePath: string,
+  name: string,
+  rawArgs: string
+): Promise<{ step: ToolStep; resultText: string }> {
+  let args: Record<string, string> = {};
+  try {
+    args = JSON.parse(rawArgs || '{}');
+  } catch {
+    args = {};
+  }
+
+  if (name === 'list_files') {
+    const files = listWorkspaceFiles(workspacePath, 150);
+    const out = files.join('\n');
+    return {
+      step: { id: `tool_${Date.now()}_ls`, kind: 'search', label: 'List Files', target: `${files.length} files`, output: out.slice(0, 2000) },
+      resultText: out,
+    };
+  }
+  if (name === 'read_file') {
+    const res = readWorkspaceFile(workspacePath, args.path || '');
+    return {
+      step: { id: `tool_${Date.now()}_rd`, kind: 'read', label: 'Read', target: args.path || '', meta: res.ok ? 'ok' : 'err', output: res.content.slice(0, 2000) },
+      resultText: res.content.slice(0, 14000),
+    };
+  }
+  if (name === 'write_file') {
+    const res = writeWorkspaceFile(workspacePath, args.path || '', args.content || '');
+    return {
+      step: { id: `tool_${Date.now()}_wr`, kind: 'edit', label: 'Write', target: args.path || '', meta: res.ok ? 'saved' : 'err', output: res.message },
+      resultText: res.message,
+    };
+  }
+  if (name === 'run_shell') {
+    const cmd = args.command || '';
+    try {
+      const { stdout, stderr } = await execAsync(cmd, { cwd: workspacePath, timeout: 25000, maxBuffer: 4 * 1024 * 1024 });
+      const out = (stdout + (stderr ? `\n${stderr}` : '')).trim() || '(no output)';
+      return {
+        step: { id: `tool_${Date.now()}_sh`, kind: 'run', label: 'Shell', target: cmd.slice(0, 80), meta: 'exit 0', output: out.slice(0, 2500) },
+        resultText: out.slice(0, 8000),
+      };
+    } catch (err: unknown) {
+      const e = err as { stdout?: string; stderr?: string; message?: string };
+      const out = ((e.stdout || '') + '\n' + (e.stderr || e.message || '')).trim();
+      return {
+        step: { id: `tool_${Date.now()}_sh`, kind: 'run', label: 'Shell', target: cmd.slice(0, 80), meta: 'error', output: out.slice(0, 2500) },
+        resultText: `Error: ${out.slice(0, 6000)}`,
+      };
+    }
+  }
+  return {
+    step: { id: `tool_${Date.now()}_unk`, kind: 'run', label: 'Tool', target: name, meta: 'unknown' },
+    resultText: `Unknown tool ${name}`,
+  };
 }
 
 async function runOpenAiCompatibleApi(
@@ -241,7 +439,7 @@ async function runOpenAiCompatibleApi(
   if (!baseUrl || (!isLocal && !ctx.agent.apiKey)) {
     const msg =
       `Adapter API **${ctx.agent.name}** belum dikonfigurasi lengkap.\n\n` +
-      `Buka **Settings -> Agents**, lalu isi Base URL, Model, dan API Key untuk mulai memakai adapter ini.`;
+      `Buka **Settings -> Agents**, lalu isi Base URL, API Key, dan klik **Muat Model** untuk memilih model otomatis.`;
     const cliLog = `[agent-hub:api] ${ctx.agent.name} belum punya API key / Base URL.`;
     ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: cliLog + '\n' });
     ctx.onStream({ type: 'text_delta', sessionId: ctx.session.id, delta: msg });
@@ -249,24 +447,43 @@ async function runOpenAiCompatibleApi(
     return { content: msg, steps, cliLog };
   }
 
+  const effectiveModel = ctx.session.modelOverride || ctx.agent.model;
   const endpoint = `${baseUrl}/chat/completions`;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (ctx.agent.apiKey) {
-    headers['Authorization'] = `Bearer ${ctx.agent.apiKey}`;
-  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (ctx.agent.apiKey) headers['Authorization'] = `Bearer ${ctx.agent.apiKey}`;
 
-  const apiMessages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [];
+  const controller = new AbortController();
+  let aborted = false;
+  activeRuns.set(ctx.session.id, {
+    abort: () => {
+      aborted = true;
+      controller.abort();
+    },
+  });
+
+  // Build initial messages (with multimodal images if vision capability enabled)
+  const userContent: unknown =
+    ctx.attachments && ctx.attachments.length > 0 && ctx.agent.capabilities.vision
+      ? [
+          { type: 'text', text: ctx.prompt },
+          ...ctx.attachments.map((img) => ({
+            type: 'image_url',
+            image_url: { url: img.dataUrl },
+          })),
+        ]
+      : ctx.prompt;
+
+  const apiMessages: Record<string, unknown>[] = [];
   if (systemContext) {
     apiMessages.push({
       role: 'system',
-      content: `You are a coding agent running inside Agent Hub on workspace ${ctx.workspacePath}.\n\n${systemContext}`,
+      content: `You are a coding agent running inside Agent Hub on workspace ${ctx.workspacePath}.\nUse available tools when you need to inspect or modify repository files.\n\n${systemContext}`,
     });
   }
-  apiMessages.push({ role: 'user', content: ctx.prompt });
+  apiMessages.push({ role: 'user', content: userContent });
 
-  const cliHeader = `[agent-hub:api] POST ${endpoint} model=${ctx.agent.model}\n`;
+  const tools = buildAgentTools(ctx.agent);
+  const cliHeader = `[agent-hub:api] POST ${endpoint} model=${effectiveModel} effort=${ctx.session.reasoningEffort} tools=${tools.length}\n`;
   let cliLog = cliHeader;
   ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: cliHeader });
 
@@ -274,74 +491,143 @@ async function runOpenAiCompatibleApi(
     id: `api_call_${Date.now()}`,
     kind: 'run',
     label: 'API',
-    target: `${ctx.agent.model || 'default'} @ ${baseUrl}`,
+    target: `${effectiveModel || 'default'} · ${ctx.session.reasoningEffort}`,
     meta: 'streaming',
   };
   steps.push(apiStep);
   ctx.onStream({ type: 'step', sessionId: ctx.session.id, step: apiStep });
 
   const started = Date.now();
+  let fullContent = '';
+
   try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: ctx.agent.model,
+    // Agentic tool loop (up to 6 turns)
+    for (let turn = 0; turn < 6; turn++) {
+      const payload: Record<string, unknown> = {
+        model: effectiveModel,
         messages: apiMessages,
         stream: true,
-      }),
-    });
+      };
+      if (tools.length > 0) {
+        payload.tools = tools;
+      }
+      // Attach reasoning effort for providers that support it (OpenRouter / OpenAI reasoning models)
+      if (baseUrl.includes('openrouter.ai')) {
+        payload.reasoning = { effort: ctx.session.reasoningEffort === 'max' ? 'high' : ctx.session.reasoningEffort };
+      } else if (baseUrl.includes('openai.com') && /^(o[1-9]|gpt-5)/i.test(effectiveModel)) {
+        payload.reasoning_effort = ctx.session.reasoningEffort === 'max' ? 'high' : ctx.session.reasoningEffort;
+      }
 
-    if (!res.ok || !res.body) {
-      const errBody = await res.text().catch(() => '');
-      const msg = `Endpoint API mengembalikan HTTP ${res.status}: ${errBody.slice(0, 600)}`;
-      apiStep.meta = `HTTP ${res.status}`;
-      apiStep.output = msg;
-      cliLog += `[error] ${msg}\n`;
-      ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: `[error] ${msg}\n` });
-      ctx.onStream({ type: 'done', sessionId: ctx.session.id, content: msg, steps, cliLog });
-      return { content: msg, steps, cliLog };
-    }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let content = '';
+      if (!res.ok || !res.body) {
+        const errBody = await res.text().catch(() => '');
+        const msg = `Endpoint API mengembalikan HTTP ${res.status}: ${errBody.slice(0, 600)}`;
+        apiStep.meta = `HTTP ${res.status}`;
+        apiStep.output = msg;
+        cliLog += `[error] ${msg}\n`;
+        ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: `[error] ${msg}\n` });
+        ctx.onStream({ type: 'done', sessionId: ctx.session.id, content: msg, steps, cliLog });
+        return { content: msg, steps, cliLog };
+      }
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(payload) as {
-            choices?: { delta?: { content?: string } }[];
-          };
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (delta) {
-            content += delta;
-            cliLog += delta;
-            ctx.onStream({ type: 'text_delta', sessionId: ctx.session.id, delta });
-            ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: delta });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let turnText = '';
+      const toolCallsMap = new Map<number, { id: string; name: string; arguments: string }>();
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const chunkPayload = line.slice(5).trim();
+          if (chunkPayload === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(chunkPayload) as {
+              choices?: {
+                delta?: {
+                  content?: string;
+                  tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
+                };
+              }[];
+            };
+            const delta = parsed.choices?.[0]?.delta;
+            if (delta?.content) {
+              turnText += delta.content;
+              fullContent += delta.content;
+              cliLog += delta.content;
+              ctx.onStream({ type: 'text_delta', sessionId: ctx.session.id, delta: delta.content });
+              ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: delta.content });
+            }
+            if (Array.isArray(delta?.tool_calls)) {
+              for (const tc of delta.tool_calls) {
+                const prev = toolCallsMap.get(tc.index) || { id: tc.id || `call_${tc.index}`, name: '', arguments: '' };
+                if (tc.id) prev.id = tc.id;
+                if (tc.function?.name) prev.name += tc.function.name;
+                if (tc.function?.arguments) prev.arguments += tc.function.arguments;
+                toolCallsMap.set(tc.index, prev);
+              }
+            }
+          } catch {
+            // ignore keepalive / non-json chunk
           }
-        } catch {
-          // ignore keepalive / non-json chunk
         }
+      }
+
+      const toolCalls = Array.from(toolCallsMap.values()).filter((t) => t.name);
+      if (toolCalls.length === 0) {
+        break;
+      }
+
+      // Append assistant tool_calls message and execute tools
+      apiMessages.push({
+        role: 'assistant',
+        content: turnText || null,
+        tool_calls: toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: { name: tc.name, arguments: tc.arguments },
+        })),
+      });
+
+      for (const tc of toolCalls) {
+        cliLog += `\n[tool] ${tc.name}(${tc.arguments})\n`;
+        ctx.onStream({ type: 'cli_chunk', sessionId: ctx.session.id, chunk: `\n[tool] ${tc.name}\n` });
+        const { step, resultText } = await executeAgentTool(ctx.workspacePath, tc.name, tc.arguments);
+        steps.push(step);
+        ctx.onStream({ type: 'step', sessionId: ctx.session.id, step });
+        apiMessages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: resultText,
+        });
       }
     }
 
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     apiStep.meta = `ok · ${secs}s`;
-    const finalContent = content.trim() || '(Respons kosong dari endpoint API)';
+    const finalContent = fullContent.trim() || '(Respons kosong dari endpoint API)';
     ctx.onStream({ type: 'done', sessionId: ctx.session.id, content: finalContent, steps, cliLog });
     return { content: finalContent, steps, cliLog };
   } catch (err) {
+    const secs = ((Date.now() - started) / 1000).toFixed(1);
+    if (aborted) {
+      apiStep.meta = `dihentikan · ${secs}s`;
+      const finalContent = `${fullContent.trim()}${fullContent.trim() ? '\n\n' : ''}_(Dihentikan oleh user)_`;
+      ctx.onStream({ type: 'done', sessionId: ctx.session.id, content: finalContent, steps, cliLog });
+      return { content: finalContent, steps, cliLog };
+    }
     const msg = `Gagal terhubung ke ${endpoint}: ${err instanceof Error ? err.message : String(err)}`;
     apiStep.meta = 'error';
     apiStep.output = msg;

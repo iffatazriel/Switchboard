@@ -1,8 +1,10 @@
 import type {
   AgentConfig,
+  ImageAttachment,
   McpServer,
   MemoryEntry,
   Message,
+  ModelOption,
   PlanItem,
   Session,
   Skill,
@@ -34,6 +36,8 @@ export const api = {
   saveAgent: (agent: Partial<AgentConfig> & { name: string; kind: AgentConfig['kind'] }) =>
     req<AgentConfig>('/api/agents', { method: 'POST', body: JSON.stringify(agent) }),
   deleteAgent: (id: string) => req<{ ok: boolean }>(`/api/agents/${id}`, { method: 'DELETE' }),
+  fetchAgentModels: (id: string) =>
+    req<{ models: ModelOption[]; source: string; error?: string }>(`/api/agents/${id}/models`),
 
   // Sessions
   listSessions: (workspaceId?: string) =>
@@ -48,12 +52,25 @@ export const api = {
   listMessages: (sessionId: string) => req<Message[]>(`/api/sessions/${sessionId}/messages`),
   runPrompt: (
     sessionId: string,
-    body: { prompt: string; agentId?: string; includeDiff?: boolean; skillIds?: string[] }
+    body: {
+      prompt: string;
+      agentId?: string;
+      includeDiff?: boolean;
+      skillIds?: string[];
+      attachments?: ImageAttachment[];
+    }
   ) =>
     req<{ session: Session; userMessage: Message; agentMessage: Message }>(`/api/sessions/${sessionId}/run`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  stopSession: (sessionId: string) =>
+    req<{ ok: boolean }>(`/api/sessions/${sessionId}/stop`, { method: 'POST' }),
+  createWorktree: (sessionId: string, branch?: string) =>
+    req<{ session: Session; worktreePath: string; branch: string; message: string }>(
+      `/api/sessions/${sessionId}/worktree`,
+      { method: 'POST', body: JSON.stringify({ branch }) }
+    ),
   handoff: (sessionId: string, toAgentId: string, note?: string) =>
     req<{ session: Session; message: Message }>(`/api/sessions/${sessionId}/handoff`, {
       method: 'POST',
@@ -97,27 +114,31 @@ export const api = {
     req<MemoryEntry>('/api/memory', { method: 'POST', body: JSON.stringify(entry) }),
   deleteMemory: (id: string) => req<{ ok: boolean }>(`/api/memory/${id}`, { method: 'DELETE' }),
 
-  // Git & Files & Terminal
-  gitStatus: (workspaceId: string) =>
+  // Git & Files & Terminal (supports session worktree isolation)
+  gitStatus: (workspaceId: string, sessionId?: string | null) =>
     req<{ isRepo: boolean; branch: string; files: { path: string; status: string }[] }>(
-      `/api/git/status?workspaceId=${encodeURIComponent(workspaceId)}`
+      `/api/git/status?workspaceId=${encodeURIComponent(workspaceId)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`
     ),
-  gitDiff: (workspaceId: string) =>
-    req<{ diff: string }>(`/api/git/diff?workspaceId=${encodeURIComponent(workspaceId)}`),
-  gitCommit: (workspaceId: string, message: string) =>
+  gitDiff: (workspaceId: string, sessionId?: string | null) =>
+    req<{ diff: string }>(
+      `/api/git/diff?workspaceId=${encodeURIComponent(workspaceId)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`
+    ),
+  gitCommit: (workspaceId: string, message: string, sessionId?: string | null) =>
     req<{ ok: boolean; output: string }>('/api/git/commit', {
       method: 'POST',
-      body: JSON.stringify({ workspaceId, message }),
+      body: JSON.stringify({ workspaceId, sessionId: sessionId || undefined, message }),
     }),
-  listFiles: (workspaceId: string) =>
-    req<{ files: string[] }>(`/api/git/files?workspaceId=${encodeURIComponent(workspaceId)}`),
-  readFile: (workspaceId: string, path: string) =>
-    req<{ ok: boolean; content: string }>(
-      `/api/git/file?workspaceId=${encodeURIComponent(workspaceId)}&path=${encodeURIComponent(path)}`
+  listFiles: (workspaceId: string, sessionId?: string | null) =>
+    req<{ files: string[] }>(
+      `/api/git/files?workspaceId=${encodeURIComponent(workspaceId)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`
     ),
-  execTerminal: (workspaceId: string, command: string) =>
+  readFile: (workspaceId: string, path: string, sessionId?: string | null) =>
+    req<{ ok: boolean; content: string }>(
+      `/api/git/file?workspaceId=${encodeURIComponent(workspaceId)}&path=${encodeURIComponent(path)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`
+    ),
+  execTerminal: (workspaceId: string, command: string, sessionId?: string | null) =>
     req<{ ok: boolean; output: string }>('/api/terminal/exec', {
       method: 'POST',
-      body: JSON.stringify({ workspaceId, command }),
+      body: JSON.stringify({ workspaceId, sessionId: sessionId || undefined, command }),
     }),
 };

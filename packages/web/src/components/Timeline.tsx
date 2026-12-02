@@ -141,9 +141,21 @@ export const Timeline: React.FC<TimelineProps> = ({ messages, agents, viewMode, 
             return (
               <div
                 key={m.id}
-                className="self-end max-w-[82%] bg-[#0D0D0D] border border-[#1F1F1F] rounded-[14px] px-4 py-3 text-[14px] leading-relaxed text-[#ECECEC] whitespace-pre-wrap"
+                className="self-end max-w-[82%] bg-[#0D0D0D] border border-[#1F1F1F] rounded-[14px] px-4 py-3 text-[14px] leading-relaxed text-[#ECECEC] whitespace-pre-wrap flex flex-col gap-2"
               >
-                {m.content}
+                {m.attachments && m.attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {m.attachments.map((img, i) => (
+                      <img
+                        key={i}
+                        src={img.dataUrl}
+                        alt={img.name}
+                        className="max-h-[160px] rounded-[8px] border border-[#1F1F1F] object-cover"
+                      />
+                    ))}
+                  </div>
+                )}
+                <span>{m.content}</span>
               </div>
             );
           }

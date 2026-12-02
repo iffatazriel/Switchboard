@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, Menu, PanelRight } from 'lucide-react';
+import { ArrowRightLeft, GitBranch, Menu, PanelRight } from 'lucide-react';
 import { api } from './api';
 import { AgentLogo } from './components/AgentLogo';
 import { Composer } from './components/Composer';
@@ -10,11 +10,13 @@ import { Workbench } from './components/Workbench';
 import type {
   ActiveSection,
   AgentConfig,
+  ImageAttachment,
   McpServer,
   MemoryEntry,
   Message,
   PermissionMode,
   PlanItem,
+  ReasoningEffort,
   Session,
   Skill,
   ToolStep,
@@ -47,8 +49,11 @@ export function App() {
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
 
   const [prompt, setPrompt] = useState('');
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
   const [includeDiff, setIncludeDiff] = useState(true);
   const [running, setRunning] = useState(false);
+  const [wtBusy, setWtBusy] = useState(false);
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
   const handoffRef = useRef<HTMLDivElement>(null);
 
@@ -116,6 +121,14 @@ export function App() {
   useEffect(() => {
     refreshSessionDetails(activeSession?.id || null);
   }, [activeSession?.id, refreshSessionDetails]);
+
+  useEffect(() => {
+    if (!activeWorkspace) return;
+    api
+      .listFiles(activeWorkspace.id, activeSession?.id)
+      .then((res) => setWorkspaceFiles(res.files))
+      .catch(() => setWorkspaceFiles([]));
+  }, [activeWorkspace?.id, activeSession?.id, activeSession?.worktreePath]);
 
   // WebSocket live stream
   useEffect(() => {
@@ -186,8 +199,36 @@ export function App() {
 
   const handleSelectAgent = async (agentId: string) => {
     if (!activeSession) return;
-    const updated = await api.updateSession(activeSession.id, { agentId });
+    const updated = await api.updateSession(activeSession.id, { agentId, modelOverride: '' });
     setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleSelectModel = async (modelOverride: string) => {
+    if (!activeSession) return;
+    const updated = await api.updateSession(activeSession.id, { modelOverride });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleSelectEffort = async (reasoningEffort: ReasoningEffort) => {
+    if (!activeSession) return;
+    const updated = await api.updateSession(activeSession.id, { reasoningEffort });
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  };
+
+  const handleCreateWorktree = async () => {
+    if (!activeSession || wtBusy) return;
+    setWtBusy(true);
+    try {
+      const res = await api.createWorktree(activeSession.id);
+      setSessions((prev) => prev.map((s) => (s.id === res.session.id ? res.session : s)));
+    } finally {
+      setWtBusy(false);
+    }
+  };
+
+  const handleStop = async () => {
+    if (!activeSession) return;
+    await api.stopSession(activeSession.id);
   };
 
   const handleHandoff = async (toAgentId: string) => {
@@ -228,7 +269,9 @@ export function App() {
   const handleSendPrompt = async (overrideText?: string) => {
     const text = (overrideText ?? prompt).trim();
     if (!activeSession || !text || running) return;
+    const currentAttachments = [...attachments];
     setPrompt('');
+    setAttachments([]);
     setRunning(true);
     setStreaming({ active: true, agentId: activeSession.agentId, text: '', steps: [], cliLog: '' });
     try {
@@ -237,6 +280,7 @@ export function App() {
         agentId: activeSession.agentId,
         includeDiff,
         skillIds: activeSession.activeSkillIds,
+        attachments: currentAttachments,
       });
       setSessions((prev) => prev.map((s) => (s.id === res.session.id ? res.session : s)));
       setMessages((prev) => [...prev, res.userMessage, res.agentMessage]);
@@ -359,9 +403,25 @@ export function App() {
                   </button>
                 )}
                 {activeSession?.branch && (
-                  <span className="hidden sm:inline-block font-mono text-[11px] text-[#8E8E8E] px-2 py-0.5 rounded-[5px] bg-[#0D0D0D] border border-[#161616] shrink-0">
-                    {activeSession.branch}
-                  </span>
+                  <button
+                    type="button"
+                    disabled={wtBusy}
+                    onClick={handleCreateWorktree}
+                    title={
+                      activeSession.worktreePath
+                        ? `Worktree aktif: ${activeSession.worktreePath}`
+                        : 'Klik untuk buat Git Worktree terisolasi untuk sesi ini'
+                    }
+                    className={`hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] px-2 py-0.5 rounded-[5px] border shrink-0 transition-colors ${
+                      activeSession.worktreePath
+                        ? 'bg-[#141414] border-[#2C2C2C] text-[#ECECEC]'
+                        : 'bg-[#0D0D0D] border-[#161616] text-[#8E8E8E] hover:text-[#ECECEC] hover:border-[#2C2C2C]'
+                    }`}
+                  >
+                    <GitBranch size={11} />
+                    <span>{wtBusy ? 'membuat worktree...' : activeSession.branch}</span>
+                    {activeSession.worktreePath && <span className="text-[9.5px] text-[#8E8E8E]">WT</span>}
+                  </button>
                 )}
               </div>
 
@@ -447,6 +507,10 @@ export function App() {
               agents={agents}
               selectedAgentId={activeSession?.agentId || 'claude-cli'}
               onSelectAgent={handleSelectAgent}
+              modelOverride={activeSession?.modelOverride || ''}
+              onSelectModel={handleSelectModel}
+              reasoningEffort={activeSession?.reasoningEffort || 'medium'}
+              onSelectEffort={handleSelectEffort}
               permissionMode={activeSession?.permissionMode || 'auto-edit'}
               onCyclePermission={handleCyclePermission}
               includeDiff={includeDiff}
@@ -457,9 +521,13 @@ export function App() {
               skills={skills}
               activeSkillIds={activeSession?.activeSkillIds || []}
               onToggleSkill={handleToggleSkill}
+              workspaceFiles={workspaceFiles}
+              attachments={attachments}
+              onAttachmentsChange={setAttachments}
               prompt={prompt}
               onPromptChange={setPrompt}
               onSubmit={() => handleSendPrompt()}
+              onStop={handleStop}
               running={running}
             />
           </section>

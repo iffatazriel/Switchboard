@@ -44,14 +44,14 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
   const refreshGit = async () => {
     if (!workspace) return;
-    const [st, df] = await Promise.all([api.gitStatus(workspace.id), api.gitDiff(workspace.id)]);
+    const [st, df] = await Promise.all([api.gitStatus(workspace.id, sessionId), api.gitDiff(workspace.id, sessionId)]);
     setGitFiles(st.files);
     setDiffText(df.diff);
   };
 
   const refreshFiles = async () => {
     if (!workspace) return;
-    const res = await api.listFiles(workspace.id);
+    const res = await api.listFiles(workspace.id, sessionId);
     setFiles(res.files);
   };
 
@@ -59,19 +59,19 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     if (!workspace) return;
     refreshGit();
     refreshFiles();
-  }, [workspace?.id]);
+  }, [workspace?.id, sessionId]);
 
   const handleReadFile = async (rel: string) => {
     if (!workspace) return;
     setSelectedFile(rel);
-    const res = await api.readFile(workspace.id, rel);
+    const res = await api.readFile(workspace.id, rel, sessionId);
     setFileContent(res.content);
   };
 
   const handleCommit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace || !commitMsg.trim()) return;
-    const res = await api.gitCommit(workspace.id, commitMsg);
+    const res = await api.gitCommit(workspace.id, commitMsg, sessionId);
     setCommitFeedback(res.output);
     if (res.ok) {
       setCommitMsg('');
@@ -87,7 +87,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     setTermBusy(true);
     setTermLog((prev) => `${prev ? prev + '\n\n' : ''}$ ${cmd}`);
     try {
-      const res = await api.execTerminal(workspace.id, cmd);
+      const res = await api.execTerminal(workspace.id, cmd, sessionId);
       setTermLog((prev) => `${prev}\n${res.output}`);
       refreshGit();
     } finally {

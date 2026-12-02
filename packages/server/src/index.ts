@@ -35,10 +35,21 @@ import {
   upsertMemoryEntry,
   upsertSkill,
 } from './db.js';
-import { commitChanges, getCurrentBranch, getGitDiff, getGitStatus, listWorkspaceFiles, readWorkspaceFile } from './git.js';
+import {
+  commitChanges,
+  createGitWorktree,
+  getCurrentBranch,
+  getGitDiff,
+  getGitStatus,
+  listGitWorktrees,
+  listWorkspaceFiles,
+  readWorkspaceFile,
+} from './git.js';
 import { importMcpFromGithub, importSkillsFromGithub } from './github-import.js';
 import { detectAllAgents } from './adapters/detector.js';
-import { runAgent, type StreamEvent } from './adapters/runner.js';
+import { fetchAvailableModels } from './adapters/models.js';
+import { runAgent, stopSessionRun, type StreamEvent } from './adapters/runner.js';
+import type { ImageAttachment } from './types.js';
 
 const execAsync = promisify(exec);
 const PORT = Number(process.env.PORT || 4310);
@@ -97,6 +108,13 @@ app.delete('/api/agents/:id', (c) => {
   return c.json({ ok });
 });
 
+app.get('/api/agents/:id/models', async (c) => {
+  const agent = getAgent(c.req.param('id'));
+  if (!agent) return c.json({ error: 'Agent tidak ditemukan' }, 404);
+  const result = await fetchAvailableModels(agent);
+  return c.json(result);
+});
+
 // Sessions
 app.get('/api/sessions', (c) => {
   const workspaceId = c.req.query('workspaceId');
@@ -153,6 +171,25 @@ app.post('/api/sessions/:id/handoff', async (c) => {
   return c.json({ session: updated, message: msg });
 });
 
+app.post('/api/sessions/:id/stop', (c) => {
+  const stopped = stopSessionRun(c.req.param('id'));
+  return c.json({ ok: stopped });
+});
+
+app.post('/api/sessions/:id/worktree', async (c) => {
+  const sessionId = c.req.param('id');
+  const session = getSession(sessionId);
+  if (!session) return c.json({ error: 'Session tidak ditemukan' }, 404);
+  const ws = getWorkspace(session.workspaceId);
+  if (!ws) return c.json({ error: 'Workspace tidak ditemukan' }, 404);
+  const body = await c.req.json<{ branch?: string }>().catch(() => ({ branch: undefined }));
+  const branchName = body.branch?.trim() || `agent/${sessionId.slice(-6)}`;
+  const res = await createGitWorktree(ws.path, branchName);
+  if (!res.ok) return c.json({ error: res.message }, 400);
+  const updated = updateSession(sessionId, { worktreePath: res.worktreePath, branch: res.branch });
+  return c.json({ session: updated, worktreePath: res.worktreePath, branch: res.branch, message: res.message });
+});
+
 app.post('/api/sessions/:id/run', async (c) => {
   const sessionId = c.req.param('id');
   const session = getSession(sessionId);
@@ -166,6 +203,7 @@ app.post('/api/sessions/:id/run', async (c) => {
     agentId?: string;
     includeDiff?: boolean;
     skillIds?: string[];
+    attachments?: ImageAttachment[];
   }>();
   const prompt = body.prompt?.trim();
   if (!prompt) return c.json({ error: 'Prompt kosong' }, 400);
@@ -185,7 +223,8 @@ app.post('/api/sessions/:id/run', async (c) => {
     updateSession(sessionId, { agentId });
   }
 
-  const userMsg = addMessage({ sessionId, role: 'user', content: prompt });
+  const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 4) : [];
+  const userMsg = addMessage({ sessionId, role: 'user', content: prompt, attachments });
 
   // Collect active skills (including any /slug mentioned in prompt)
   const allSkills = listSkills();
@@ -202,13 +241,16 @@ app.post('/api/sessions/:id/run', async (c) => {
   // Collect Global + Workspace Memory
   const memories = listMemoryEntries(ws.id);
 
-  // Execute agent asynchronously while returning userMsg immediately (or wait & return both)
+  const activeSession = getSession(sessionId)!;
+  const effectiveCwd = activeSession.worktreePath || ws.path;
+
   const result = await runAgent({
-    session: getSession(sessionId)!,
-    workspacePath: ws.path,
+    session: activeSession,
+    workspacePath: effectiveCwd,
     agent,
     prompt,
     includeDiff: body.includeDiff ?? true,
+    attachments,
     history: priorMessages,
     skills: activeSkills,
     mcps: activeMcps,
@@ -324,49 +366,64 @@ app.post('/api/settings', async (c) => {
   return c.json(setSettings(body));
 });
 
+function resolveWorkingDir(workspaceId?: string, sessionId?: string): string | null {
+  if (sessionId) {
+    const sess = getSession(sessionId);
+    if (sess?.worktreePath) return sess.worktreePath;
+  }
+  const ws = getWorkspace(workspaceId || '') || listWorkspaces()[0];
+  return ws?.path || null;
+}
+
 // Git & Workspace Files
-app.get('/api/git/status', async (c) => {
+app.get('/api/git/worktrees', async (c) => {
   const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
-  if (!ws) return c.json({ isRepo: false, branch: 'no-git', files: [] });
-  return c.json(await getGitStatus(ws.path));
+  if (!ws) return c.json({ worktrees: [] });
+  return c.json({ worktrees: await listGitWorktrees(ws.path) });
+});
+
+app.get('/api/git/status', async (c) => {
+  const cwd = resolveWorkingDir(c.req.query('workspaceId'), c.req.query('sessionId'));
+  if (!cwd) return c.json({ isRepo: false, branch: 'no-git', files: [] });
+  return c.json(await getGitStatus(cwd));
 });
 
 app.get('/api/git/diff', async (c) => {
-  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
-  if (!ws) return c.json({ diff: '' });
-  return c.json({ diff: await getGitDiff(ws.path) });
+  const cwd = resolveWorkingDir(c.req.query('workspaceId'), c.req.query('sessionId'));
+  if (!cwd) return c.json({ diff: '' });
+  return c.json({ diff: await getGitDiff(cwd) });
 });
 
 app.post('/api/git/commit', async (c) => {
-  const body = await c.req.json<{ workspaceId?: string; message: string }>();
-  const ws = getWorkspace(body.workspaceId || '') || listWorkspaces()[0];
-  if (!ws) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
-  return c.json(await commitChanges(ws.path, body.message));
+  const body = await c.req.json<{ workspaceId?: string; sessionId?: string; message: string }>();
+  const cwd = resolveWorkingDir(body.workspaceId, body.sessionId);
+  if (!cwd) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
+  return c.json(await commitChanges(cwd, body.message));
 });
 
 app.get('/api/git/files', (c) => {
-  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
-  if (!ws) return c.json({ files: [] });
-  return c.json({ files: listWorkspaceFiles(ws.path) });
+  const cwd = resolveWorkingDir(c.req.query('workspaceId'), c.req.query('sessionId'));
+  if (!cwd) return c.json({ files: [] });
+  return c.json({ files: listWorkspaceFiles(cwd) });
 });
 
 app.get('/api/git/file', (c) => {
-  const ws = getWorkspace(c.req.query('workspaceId') || '') || listWorkspaces()[0];
+  const cwd = resolveWorkingDir(c.req.query('workspaceId'), c.req.query('sessionId'));
   const filePath = c.req.query('path') || '';
-  if (!ws || !filePath) return c.json({ ok: false, content: '' }, 400);
-  return c.json(readWorkspaceFile(ws.path, filePath));
+  if (!cwd || !filePath) return c.json({ ok: false, content: '' }, 400);
+  return c.json(readWorkspaceFile(cwd, filePath));
 });
 
-// Local Terminal Command Execution (scoped to workspace cwd)
+// Local Terminal Command Execution (scoped to workspace/worktree cwd)
 app.post('/api/terminal/exec', async (c) => {
-  const body = await c.req.json<{ workspaceId?: string; command: string }>();
-  const ws = getWorkspace(body.workspaceId || '') || listWorkspaces()[0];
-  if (!ws) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
+  const body = await c.req.json<{ workspaceId?: string; sessionId?: string; command: string }>();
+  const cwd = resolveWorkingDir(body.workspaceId, body.sessionId);
+  if (!cwd) return c.json({ ok: false, output: 'Workspace tidak ditemukan' }, 404);
   const cmd = body.command?.trim();
   if (!cmd) return c.json({ ok: false, output: '' }, 400);
   try {
     const { stdout, stderr } = await execAsync(cmd, {
-      cwd: ws.path,
+      cwd,
       timeout: 20000,
       maxBuffer: 4 * 1024 * 1024,
     });

@@ -45,6 +45,13 @@ export const AgentLogo: React.FC<AgentLogoProps> = ({ logo = 'opencode', size = 
           />
         </svg>
       );
+    case 'commandcode':
+      return (
+        <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" className="shrink-0">
+          <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#141414" stroke="#38BDF8" strokeWidth="1.6" />
+          <path d="M8 9.5 11.2 12 8 14.5M12.8 14.5h3.4" stroke="#38BDF8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
     case 'ollama':
       return (
         <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" className="shrink-0">

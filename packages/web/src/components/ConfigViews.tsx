@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { ExternalLink, FolderOpen, GitBranch, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../api';
-import type { ActiveSection, AgentConfig, McpServer, MemoryEntry, Skill, Workspace } from '../types';
+import {
+  DEFAULT_CAPABILITIES,
+  type ActiveSection,
+  type AgentCapabilities,
+  type AgentConfig,
+  type McpServer,
+  type MemoryEntry,
+  type ModelOption,
+  type Skill,
+  type Workspace,
+} from '../types';
 import { AgentLogo } from './AgentLogo';
 
 interface ConfigViewsProps {
@@ -74,6 +84,9 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
   const [agBaseUrl, setAgBaseUrl] = useState('');
   const [agApiKey, setAgApiKey] = useState('');
   const [agModel, setAgModel] = useState('');
+  const [agCaps, setAgCaps] = useState<AgentCapabilities>({ ...DEFAULT_CAPABILITIES });
+  const [fetchedModels, setFetchedModels] = useState<ModelOption[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
   const startEditAgent = (a: AgentConfig) => {
@@ -87,6 +100,8 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
     setAgBaseUrl(a.baseUrl);
     setAgApiKey(a.apiKey);
     setAgModel(a.model);
+    setAgCaps({ ...DEFAULT_CAPABILITIES, ...(a.capabilities || {}) });
+    setFetchedModels([]);
   };
 
   const resetAgentForm = () => {
@@ -100,6 +115,8 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
     setAgBaseUrl('');
     setAgApiKey('');
     setAgModel('');
+    setAgCaps({ ...DEFAULT_CAPABILITIES });
+    setFetchedModels([]);
   };
 
   return (
@@ -926,6 +943,7 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                     baseUrl: agBaseUrl,
                     apiKey: agApiKey,
                     model: agModel,
+                    capabilities: agCaps,
                   });
                   resetAgentForm();
                   await onRefreshAll();
@@ -963,6 +981,7 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                     className={inputCls}
                   >
                     <option value="claude">Logo: Claude</option>
+                    <option value="commandcode">Logo: Command Code</option>
                     <option value="codex">Logo: Codex / OpenAI</option>
                     <option value="gemini">Logo: Gemini</option>
                     <option value="opencode">Logo: OpenCode / CLI</option>
@@ -972,26 +991,67 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                 </div>
 
                 {agKind === 'api' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <input
-                      className={`${inputCls} font-mono`}
-                      value={agBaseUrl}
-                      onChange={(e) => setAgBaseUrl(e.target.value)}
-                      placeholder="Base URL (https://.../v1)"
-                    />
-                    <input
-                      className={`${inputCls} font-mono`}
-                      value={agModel}
-                      onChange={(e) => setAgModel(e.target.value)}
-                      placeholder="Model ID"
-                    />
-                    <input
-                      type="password"
-                      className={`${inputCls} font-mono`}
-                      value={agApiKey}
-                      onChange={(e) => setAgApiKey(e.target.value)}
-                      placeholder="API Key (opsional untuk Ollama)"
-                    />
+                  <div className="flex flex-col gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        className={`${inputCls} font-mono`}
+                        value={agBaseUrl}
+                        onChange={(e) => setAgBaseUrl(e.target.value)}
+                        placeholder="Base URL (https://.../v1)"
+                      />
+                      <input
+                        type="password"
+                        className={`${inputCls} font-mono`}
+                        value={agApiKey}
+                        onChange={(e) => setAgApiKey(e.target.value)}
+                        placeholder="API Key (opsional untuk Ollama)"
+                      />
+                      <div className="flex gap-1.5">
+                        <input
+                          className={`${inputCls} font-mono flex-1`}
+                          value={agModel}
+                          onChange={(e) => setAgModel(e.target.value)}
+                          placeholder="Model ID"
+                        />
+                        {editingAgentId && (
+                          <button
+                            type="button"
+                            disabled={loadingModels}
+                            onClick={async () => {
+                              setLoadingModels(true);
+                              try {
+                                const res = await api.fetchAgentModels(editingAgentId);
+                                setFetchedModels(res.models);
+                                setStatusMsg(
+                                  res.error
+                                    ? `Gagal memuat model: ${res.error}`
+                                    : `Terbaca ${res.models.length} model dari ${agName}.`
+                                );
+                              } finally {
+                                setLoadingModels(false);
+                              }
+                            }}
+                            className="px-2.5 rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] text-[11.5px] text-[#ECECEC] whitespace-nowrap"
+                          >
+                            {loadingModels ? '...' : 'Muat Model'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {fetchedModels.length > 0 && (
+                      <select
+                        value={agModel}
+                        onChange={(e) => setAgModel(e.target.value)}
+                        className={`${inputCls} font-mono text-[12px]`}
+                      >
+                        <option value="">-- Pilih dari {fetchedModels.length} model tersedia --</option>
+                        {fetchedModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.id}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -999,7 +1059,7 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                       className={`${inputCls} font-mono`}
                       value={agCmd}
                       onChange={(e) => setAgCmd(e.target.value)}
-                      placeholder="Command / path (misal: claude)"
+                      placeholder="Command / path (misal: claude, cmd)"
                     />
                     <input
                       className={`${inputCls} font-mono`}
@@ -1015,6 +1075,36 @@ export const ConfigViews: React.FC<ConfigViewsProps> = ({
                     />
                   </div>
                 )}
+
+                {/* Agent Capabilities Toggles */}
+                <div className="p-3 rounded-[8px] bg-black border border-[#161616] flex flex-col gap-2">
+                  <div className="text-[11.5px] font-medium text-[#8E8E8E]">Capabilities Agent</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        ['readFiles', 'Read Files'],
+                        ['editFiles', 'Edit Files'],
+                        ['runShell', 'Run Shell'],
+                        ['webFetch', 'Web Fetch'],
+                        ['mcpTools', 'MCP Tools'],
+                        ['vision', 'Vision / Gambar'],
+                      ] as [keyof AgentCapabilities, string][]
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-2 text-[12px] text-[#CCCCCC] cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={agCaps[key]}
+                          onChange={(e) => setAgCaps((prev) => ({ ...prev, [key]: e.target.checked }))}
+                          className="accent-[#EDEDED]"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="flex justify-end gap-2">
                   {editingAgentId && (

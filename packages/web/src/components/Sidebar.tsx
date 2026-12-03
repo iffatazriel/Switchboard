@@ -97,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return s.title.toLowerCase().includes(q) || s.branch.toLowerCase().includes(q);
   });
 
-  const customizeSections: ActiveSection[] = ['skills', 'mcp', 'automations', 'channels'];
+  const customizeSections: ActiveSection[] = ['customize', 'skills', 'mcp', 'automations', 'channels'];
   const configItems: {
     id: ActiveSection;
     label: string;
@@ -107,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activeFor?: ActiveSection[];
   }[] = [
     {
-      id: 'skills',
+      id: 'customize',
       label: 'Customize',
       icon: <SlidersHorizontal size={14} />,
       count: skillsCount + mcpCount + automationsCount + channelsCount,

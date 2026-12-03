@@ -9,6 +9,7 @@ import {
 } from './components/AutomationsChannelsViews';
 import { Composer } from './components/Composer';
 import { ConfigViews } from './components/ConfigViews';
+import { CUSTOMIZE_LABELS, CustomizeHub } from './components/CustomizeHub';
 import { LandingPage } from './components/LandingPage';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
@@ -589,39 +590,43 @@ export function App() {
               >
                 &lt;- Sesi
               </button>
-              {['skills', 'mcp', 'automations', 'channels'].includes(activeSection) && (
+              {['customize', 'skills', 'mcp', 'automations', 'channels'].includes(activeSection) && (
                 <>
                   <span className="w-px h-4 bg-[#1F1F1F]" aria-hidden="true" />
-                  <span className="text-[13px] font-semibold text-[#ECECEC] shrink-0">Customize</span>
-                  <div role="tablist" className="inline-flex bg-[#0D0D0D] border border-[#161616] rounded-[8px] p-0.5 overflow-x-auto">
-                    {(
-                      [
-                        ['skills', 'Skills', skills.length],
-                        ['mcp', 'MCP', mcpServers.length],
-                        ['automations', 'Automations', automations.length],
-                        ['channels', 'Channels', channels.length],
-                      ] as [ActiveSection, string, number][]
-                    ).map(([id, label, count]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        aria-selected={activeSection === id}
-                        onClick={() => setActiveSection(id)}
-                        className={`h-[26px] px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                          activeSection === id ? 'bg-[#1A1A1A] text-[#ECECEC]' : 'text-[#7A7A7A] hover:text-[#ECECEC]'
-                        }`}
-                      >
-                        <span>{label}</span>
-                        <span className="font-mono text-[10px] text-[#555555]">{count}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] min-w-0">
+                    {activeSection === 'customize' ? (
+                      <span className="font-semibold text-[#ECECEC]">Customize</span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('customize')}
+                          className="text-[#8E8E8E] hover:text-[#ECECEC]"
+                        >
+                          Customize
+                        </button>
+                        <span className="text-[#3A3A3A]">/</span>
+                        <span className="font-semibold text-[#ECECEC] truncate">
+                          {CUSTOMIZE_LABELS[activeSection] || activeSection}
+                        </span>
+                      </>
+                    )}
+                  </nav>
                 </>
               )}
             </div>
           </header>
-          {activeSection === 'automations' ? (
+          {activeSection === 'customize' ? (
+            <CustomizeHub
+              counts={{
+                skills: skills.length,
+                mcp: mcpServers.length,
+                automations: automations.length,
+                channels: channels.length,
+              }}
+              onOpen={setActiveSection}
+            />
+          ) : activeSection === 'automations' ? (
             <AutomationsView
               automations={automations}
               workspaces={workspaces}

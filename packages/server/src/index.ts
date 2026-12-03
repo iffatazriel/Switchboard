@@ -69,6 +69,18 @@ import {
   readWorkspaceFile,
 } from './git.js';
 import { importMcpFromGithub, importSkillsFromGithub } from './github-import.js';
+import {
+  cloneGithubRepo,
+  connectWithToken,
+  disconnectGithub,
+  getGithubStatus,
+  getRepoInfo,
+  listGithubRepos,
+  pollDeviceFlow,
+  pushAndCreatePr,
+  startDeviceFlow,
+  useGhCli,
+} from './github.js';
 import { detectAllAgents } from './adapters/detector.js';
 import { fetchAvailableModels } from './adapters/models.js';
 import { resolveApproval, runAgent, stopSessionRun, type StreamEvent } from './adapters/runner.js';
@@ -588,6 +600,58 @@ function resolveWorkingDir(workspaceId?: string, sessionId?: string): string | n
   const ws = getWorkspace(workspaceId || '') || listWorkspaces()[0];
   return ws?.path || null;
 }
+
+// GitHub account + repos + PRs
+app.get('/api/github/status', async (c) => c.json(await getGithubStatus()));
+app.post('/api/github/token', async (c) => {
+  const body = await c.req.json<{ token?: string }>();
+  const res = await connectWithToken(body.token || '');
+  return c.json(res, res.ok ? 200 : 400);
+});
+app.post('/api/github/gh-cli', async (c) => {
+  useGhCli();
+  return c.json(await getGithubStatus());
+});
+app.post('/api/github/disconnect', (c) => {
+  disconnectGithub();
+  return c.json({ ok: true });
+});
+app.post('/api/github/device/start', async (c) => {
+  const res = await startDeviceFlow();
+  return c.json(res, res.ok ? 200 : 400);
+});
+app.post('/api/github/device/poll', async (c) => {
+  const body = await c.req.json<{ deviceCode?: string }>();
+  return c.json(await pollDeviceFlow(body.deviceCode || ''));
+});
+app.get('/api/github/repos', async (c) => c.json(await listGithubRepos(c.req.query('q') || '')));
+app.post('/api/github/clone', async (c) => {
+  const body = await c.req.json<{ fullName?: string }>();
+  const res = await cloneGithubRepo(body.fullName || '');
+  if (!res.ok || !res.path) return c.json(res, 400);
+  const workspace = addWorkspace(res.path, (body.fullName || '').split('/')[1]);
+  return c.json({ ...res, workspace });
+});
+app.get('/api/github/repo', async (c) => {
+  const cwd = resolveWorkingDir(c.req.query('workspaceId'), c.req.query('sessionId'));
+  if (!cwd) return c.json({ linked: false, pulls: [] });
+  return c.json(await getRepoInfo(cwd));
+});
+app.post('/api/github/pr', async (c) => {
+  const body = await c.req.json<{
+    workspaceId?: string;
+    sessionId?: string;
+    title: string;
+    body?: string;
+    base?: string;
+    draft?: boolean;
+    commitMessage?: string;
+  }>();
+  const cwd = resolveWorkingDir(body.workspaceId, body.sessionId);
+  if (!cwd) return c.json({ ok: false, error: 'Workspace tidak ditemukan', log: '' }, 400);
+  const res = await pushAndCreatePr(cwd, body);
+  return c.json(res, res.ok ? 200 : 400);
+});
 
 // Git & Workspace Files
 app.get('/api/git/worktrees', async (c) => {

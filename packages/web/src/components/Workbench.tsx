@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { PanelRightClose, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import type { PlanItem, Workspace } from '../types';
+import { GithubPrPanel } from './GithubPrPanel';
 import { XtermTerminal } from './XtermTerminal';
 
 interface WorkbenchProps {
@@ -36,6 +37,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const [diffText, setDiffText] = useState('');
   const [commitMsg, setCommitMsg] = useState('');
   const [commitFeedback, setCommitFeedback] = useState('');
+  const [ghRefreshKey, setGhRefreshKey] = useState(0);
 
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -79,6 +81,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     if (res.ok) {
       setCommitMsg('');
       refreshGit();
+      setGhRefreshKey((k) => k + 1);
     }
   };
 
@@ -146,6 +149,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             onClick={() => {
               refreshGit();
               refreshFiles();
+              setGhRefreshKey((k) => k + 1);
             }}
             aria-label="Muat ulang workspace"
             className="w-7 h-7 rounded-[6px] grid place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
@@ -176,6 +180,14 @@ export const Workbench: React.FC<WorkbenchProps> = ({
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col">
         {tab === 'changes' && (
           <div className="flex flex-col flex-1">
+            {workspace && (
+              <GithubPrPanel
+                workspaceId={workspace.id}
+                sessionId={sessionId}
+                refreshKey={ghRefreshKey}
+                onPushed={refreshGit}
+              />
+            )}
             <form onSubmit={handleCommit} className="px-4 py-2.5 border-b border-[#161616] flex items-center gap-2">
               <input
                 type="text"

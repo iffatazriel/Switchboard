@@ -227,4 +227,72 @@ export interface SystemInfo {
   };
 }
 
-export type ActiveSection = 'session' | 'skills' | 'mcp' | 'memory' | 'automations' | 'channels' | 'settings';
+export type ActiveSection = 'session' | 'customize' | 'skills' | 'mcp' | 'memory' | 'automations' | 'channels' | 'settings';
+
+export type GithubAuthSource = 'token' | 'oauth' | 'gh-cli' | 'env' | null;
+
+export interface GithubUser {
+  login: string;
+  name: string;
+  avatarUrl: string;
+  htmlUrl: string;
+}
+
+export interface GithubStatus {
+  connected: boolean;
+  source: GithubAuthSource;
+  user: GithubUser | null;
+  scopes: string;
+  ghCliAvailable: boolean;
+  deviceFlowReady: boolean;
+  reposDir: string;
+  error?: string;
+}
+
+export interface GithubRepo {
+  fullName: string;
+  name: string;
+  owner: string;
+  private: boolean;
+  description: string;
+  defaultBranch: string;
+  htmlUrl: string;
+  cloneUrl: string;
+  updatedAt: string;
+  language: string;
+}
+
+export interface GithubPull {
+  number: number;
+  title: string;
+  htmlUrl: string;
+  state: string;
+  draft: boolean;
+  head: string;
+  base: string;
+  author: string;
+  updatedAt: string;
+}
+
+export interface GithubRepoInfo {
+  linked: boolean;
+  fullName?: string;
+  htmlUrl?: string;
+  branch?: string;
+  defaultBranch?: string;
+  dirty?: boolean;
+  ahead?: number;
+  pulls: GithubPull[];
+  currentPull?: GithubPull | null;
+  error?: string;
+}
+
+export interface GithubPrResult {
+  ok: boolean;
+  url?: string;
+  number?: number;
+  branch?: string;
+  created?: boolean;
+  log: string;
+  error?: string;
+}

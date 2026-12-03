@@ -5,6 +5,7 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  Github,
   HardDrive,
   RefreshCw,
   RotateCcw,
@@ -26,8 +27,9 @@ import {
   type Workspace,
 } from '../types';
 import { AgentLogo } from './AgentLogo';
+import { GithubSettings } from './GithubSettings';
 
-type SettingsTab = 'general' | 'agents' | 'workspaces' | 'safety' | 'learning' | 'system';
+type SettingsTab = 'general' | 'agents' | 'github' | 'workspaces' | 'safety' | 'learning' | 'system';
 
 const inputCls =
   'w-full bg-black border border-[#1F1F1F] focus:border-[#2C2C2C] focus:outline-none rounded-[7px] px-3 py-2 text-[13px] text-[#ECECEC] placeholder:text-[#555555]';
@@ -135,7 +137,6 @@ export const SettingsView: React.FC<{
   const [blockedCommands, setBlockedCommands] = useState(
     appSettings.blockedCommands || 'rm -rf /\ngit push --force\nsudo '
   );
-  const [githubToken, setGithubToken] = useState(appSettings.githubToken || '');
 
   // Agents editor state
   const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
@@ -172,7 +173,6 @@ export const SettingsView: React.FC<{
     setMaxToolSteps(appSettings.maxToolSteps || '12');
     setShellTimeoutSec(appSettings.shellTimeoutSec || '25');
     if (appSettings.blockedCommands !== undefined) setBlockedCommands(appSettings.blockedCommands);
-    if (appSettings.githubToken !== undefined) setGithubToken(appSettings.githubToken);
   }, [appSettings]);
 
   const loadSystemInfo = async () => {
@@ -258,6 +258,7 @@ export const SettingsView: React.FC<{
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: 'General', icon: <Sliders size={13} /> },
     { id: 'agents', label: 'Agents', icon: <Cpu size={13} /> },
+    { id: 'github', label: 'GitHub', icon: <Github size={13} /> },
     { id: 'workspaces', label: 'Workspaces', icon: <FolderOpen size={13} /> },
     { id: 'safety', label: 'Safety & Tools', icon: <Shield size={13} /> },
     { id: 'learning', label: 'Learning', icon: <Brain size={13} /> },
@@ -831,19 +832,6 @@ export const SettingsView: React.FC<{
               />
             </label>
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[11.5px] text-[#8E8E8E]">
-                GitHub Personal Access Token (opsional — menghindari rate-limit saat import Skills &amp; MCP dari GitHub)
-              </span>
-              <input
-                type="password"
-                className={`${inputCls} font-mono`}
-                value={githubToken}
-                onChange={(e) => setGithubToken(e.target.value)}
-                placeholder="ghp_... (tersimpan lokal di SQLite & dimask di API)"
-              />
-            </label>
-
             <div className="flex justify-end">
               <button
                 type="button"
@@ -855,7 +843,6 @@ export const SettingsView: React.FC<{
                       maxToolSteps: String(Math.min(30, Math.max(2, Number(maxToolSteps) || 12))),
                       shellTimeoutSec: String(Math.min(300, Math.max(5, Number(shellTimeoutSec) || 25))),
                       blockedCommands,
-                      githubToken,
                     },
                     'Pengaturan Safety & Tools tersimpan.'
                   )
@@ -866,6 +853,18 @@ export const SettingsView: React.FC<{
               </button>
             </div>
           </section>
+        )}
+
+        {tab === 'github' && (
+          <GithubSettings
+            appSettings={appSettings}
+            onSaveAppSettings={onSaveAppSettings}
+            onWorkspaceAdded={async (id) => {
+              await onRefreshAll();
+              onSelectWorkspace(id);
+            }}
+            flash={flash}
+          />
         )}
 
         {/* TAB 5: LEARNING */}

@@ -2,6 +2,11 @@ import type {
   AgentConfig,
   AutomationJob,
   ChannelConfig,
+  GithubPrResult,
+  GithubRepo,
+  GithubRepoInfo,
+  GithubStatus,
+  GithubUser,
   ImageAttachment,
   LearningSettings,
   LearningSuggestion,
@@ -25,6 +30,15 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
     const text = await res.text().catch(() => '');
     throw new Error(text || `HTTP ${res.status}`);
   }
+  return res.json() as Promise<T>;
+}
+
+// Like req() but returns the JSON body even for 4xx so callers can show `error`
+async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    ...init,
+  });
   return res.json() as Promise<T>;
 }
 
@@ -201,4 +215,47 @@ export const api = {
     req<Record<string, string>>('/api/settings', { method: 'POST', body: JSON.stringify(patch) }),
   getSystemInfo: () => req<SystemInfo>('/api/system/info'),
   exportSystemBackup: () => req<Record<string, unknown>>('/api/system/export'),
+
+  githubStatus: () => req<GithubStatus>('/api/github/status'),
+  githubConnectToken: (token: string) =>
+    reqJson<{ ok: boolean; user?: GithubUser; error?: string }>('/api/github/token', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  githubUseGhCli: () => req<GithubStatus>('/api/github/gh-cli', { method: 'POST', body: '{}' }),
+  githubDisconnect: () => req<{ ok: boolean }>('/api/github/disconnect', { method: 'POST', body: '{}' }),
+  githubDeviceStart: () =>
+    reqJson<{
+      ok: boolean;
+      deviceCode?: string;
+      userCode?: string;
+      verificationUri?: string;
+      interval?: number;
+      expiresIn?: number;
+      error?: string;
+    }>('/api/github/device/start', { method: 'POST', body: '{}' }),
+  githubDevicePoll: (deviceCode: string) =>
+    req<{ status: 'pending' | 'slow_down' | 'ok' | 'error'; user?: GithubUser; error?: string }>(
+      '/api/github/device/poll',
+      { method: 'POST', body: JSON.stringify({ deviceCode }) }
+    ),
+  githubRepos: (q = '') =>
+    req<{ repos: GithubRepo[]; error?: string }>(`/api/github/repos?q=${encodeURIComponent(q)}`),
+  githubClone: (fullName: string) =>
+    reqJson<{ ok: boolean; path?: string; output: string; workspace?: Workspace; alreadyExisted?: boolean }>(
+      '/api/github/clone',
+      { method: 'POST', body: JSON.stringify({ fullName }) }
+    ),
+  githubRepoInfo: (workspaceId: string, sessionId?: string) =>
+    req<GithubRepoInfo>(
+      `/api/github/repo?workspaceId=${encodeURIComponent(workspaceId)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`
+    ),
+  githubCreatePr: (input: {
+    workspaceId: string;
+    sessionId?: string;
+    title: string;
+    body?: string;
+    base?: string;
+    draft?: boolean;
+  }) => reqJson<GithubPrResult>('/api/github/pr', { method: 'POST', body: JSON.stringify(input) }),
 };

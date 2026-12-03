@@ -2,6 +2,12 @@
 
 All notable changes to Switchboard. Also shown at [useswitchboard.vercel.app/changelog](https://useswitchboard.vercel.app/changelog).
 
+## 0.1.2 — 2026-12-04
+
+### Fixed
+- Windows: the daemon no longer crashes when it cannot open the browser (`spawn cmd ENOENT`); it prints the URL instead.
+- Windows: agent detection uses the full path to `where.exe`.
+
 ## 0.1.1 — 2026-12-04
 
 Windows fixes.

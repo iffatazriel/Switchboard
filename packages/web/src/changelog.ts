@@ -13,6 +13,20 @@ export interface ChangelogRelease {
 // Keep in sync with CHANGELOG.md
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '0.1.2',
+    date: '2026-12-04',
+    summary: 'More Windows fixes.',
+    groups: [
+      {
+        title: 'Fixed',
+        items: [
+          'The daemon no longer crashes when it cannot open the browser (`spawn cmd ENOENT`); it prints the URL instead.',
+          'Agent detection uses the full path to `where.exe`.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.1.1',
     date: '2026-12-04',
     summary: 'Windows fixes.',

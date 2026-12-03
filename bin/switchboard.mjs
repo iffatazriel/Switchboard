@@ -67,12 +67,15 @@ await import(pathToFileURL(serverEntry).href);
 
 if (openBrowser) {
   const url = `http://localhost:${port}/app`;
-  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  const winCmd =
+    process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? winCmd : 'xdg-open';
   const cmdArgs = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   try {
-    const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore' });
+    const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => console.log(`  Open ${url} in your browser.`));
     child.unref();
   } catch {
-    // ignore if headless environment
+    console.log(`  Open ${url} in your browser.`);
   }
 }

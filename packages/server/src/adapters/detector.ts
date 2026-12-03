@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import crossSpawn from 'cross-spawn';
+import path from 'node:path';
 import type { AgentConfig, AgentDetection } from '../types.js';
 
 const execFileAsync = promisify(execFile);
@@ -8,7 +9,10 @@ const execFileAsync = promisify(execFile);
 async function resolveBinary(cmd: string): Promise<string | null> {
   if (!cmd.trim()) return null;
   try {
-    const whichCmd = process.platform === 'win32' ? 'where' : 'which';
+    const whichCmd =
+      process.platform === 'win32'
+        ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe')
+        : 'which';
     const { stdout } = await execFileAsync(whichCmd, [cmd.trim()], { timeout: 2500 });
     const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     // `where` also lists extensionless shell shims on Windows, which cannot be spawned

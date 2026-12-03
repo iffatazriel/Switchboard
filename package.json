@@ -1,6 +1,6 @@
 {
   "name": "switchboard-dev",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local-first multi-agent developer workbench for Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, and OpenRouter.",
   "license": "MIT",
   "repository": {

@@ -2,6 +2,8 @@
 
 **Every coding agent. One obsidian workbench.**
 
+[Website](https://useswitchboard.vercel.app) · [npm](https://www.npmjs.com/package/switchboard-dev) · `npx switchboard-dev`
+
 Switchboard is a local-first, agent-agnostic developer workspace that lets you run local CLI/ACP coding agents and OpenAI-compatible API agents side by side — with seamless context handoff, GitHub-native Skills, live MCP tool execution, Git Worktree isolation, and a real interactive PTY terminal.
 
 ## Supported Agents

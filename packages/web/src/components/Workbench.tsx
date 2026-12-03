@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { PanelRightClose, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import type { PlanItem, Workspace } from '../types';
 import { XtermTerminal } from './XtermTerminal';
 
 interface WorkbenchProps {
   open: boolean;
+  width: number;
+  isResizing: boolean;
   mobileOpen: boolean;
+  onToggleOpen: () => void;
   onCloseMobile: () => void;
   workspace: Workspace | null;
   sessionId: string | null;
@@ -18,7 +21,10 @@ type WbTab = 'changes' | 'terminal' | 'files' | 'plan' | 'preview';
 
 export const Workbench: React.FC<WorkbenchProps> = ({
   open,
+  width,
+  isResizing,
   mobileOpen,
+  onToggleOpen,
   onCloseMobile,
   workspace,
   sessionId,
@@ -98,10 +104,11 @@ export const Workbench: React.FC<WorkbenchProps> = ({
       )}
       <aside
         aria-label="Workbench"
-        className={`bg-[#060606] border-l border-[#161616] min-h-0 flex-col ${
+        style={!mobileOpen ? { width } : undefined}
+        className={`bg-[#060606] border-l border-[#161616] min-h-0 flex-col shrink-0 ${
           mobileOpen
-            ? 'fixed right-0 top-0 bottom-0 z-40 w-[92vw] max-w-[480px] flex lg:static lg:w-[44%] lg:min-w-[340px] lg:max-w-[620px]'
-            : 'hidden lg:flex w-[44%] min-w-[340px] max-w-[620px]'
+            ? 'fixed right-0 top-0 bottom-0 z-40 w-[92vw] max-w-[480px] flex lg:static'
+            : 'hidden lg:flex'
         }`}
       >
       {/* Tabs */}
@@ -144,6 +151,15 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             className="w-7 h-7 rounded-[6px] grid place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
           >
             <RefreshCw size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleOpen}
+            title="Ciutkan panel Workbench"
+            aria-label="Ciutkan panel Workbench"
+            className="hidden lg:grid w-7 h-7 rounded-[6px] place-items-center text-[#555555] hover:text-[#ECECEC] hover:bg-[#141414]"
+          >
+            <PanelRightClose size={14} />
           </button>
           <button
             type="button"
@@ -344,7 +360,9 @@ export const Workbench: React.FC<WorkbenchProps> = ({
               <iframe
                 src={previewUrl}
                 title="Local Preview"
-                className="flex-1 w-full rounded-[10px] border border-[#161616] bg-white min-h-[300px]"
+                className={`flex-1 w-full rounded-[10px] border border-[#161616] bg-white min-h-[300px] ${
+                  isResizing ? 'pointer-events-none' : ''
+                }`}
               />
             ) : (
               <div className="py-12 px-5 border border-dashed border-[#1F1F1F] rounded-[10px] text-center text-[13px] text-[#8E8E8E]">

@@ -25,6 +25,35 @@ import type {
 } from './types';
 
 const PERM_CYCLE: PermissionMode[] = ['ask', 'auto-edit', 'full-auto'];
+const DEFAULT_LEFT_WIDTH = 248;
+const MIN_LEFT_WIDTH = 180;
+const MAX_LEFT_WIDTH = 420;
+const DEFAULT_RIGHT_WIDTH = 480;
+const MIN_RIGHT_WIDTH = 280;
+const MAX_RIGHT_WIDTH = 860;
+const MIN_CENTER_WIDTH = 320;
+
+function readStoredNum(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  } catch {
+    return fallback;
+  }
+}
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return raw === '1';
+  } catch {
+    return fallback;
+  }
+}
 
 export function App() {
   const [route, setRoute] = useState<'landing' | 'app'>(() =>
@@ -45,9 +74,18 @@ export function App() {
   }, []);
 
   const [daemonOnline, setDaemonOnline] = useState(true);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    readStoredBool('switchboard:leftCollapsed', false)
+  );
+  const [leftWidth, setLeftWidth] = useState(() =>
+    readStoredNum('switchboard:leftWidth', DEFAULT_LEFT_WIDTH, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [wbOpen, setWbOpen] = useState(true);
+  const [wbOpen, setWbOpen] = useState(() => readStoredBool('switchboard:rightOpen', true));
+  const [rightWidth, setRightWidth] = useState(() =>
+    readStoredNum('switchboard:rightWidth', DEFAULT_RIGHT_WIDTH, MIN_RIGHT_WIDTH, MAX_RIGHT_WIDTH)
+  );
+  const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [mobileWbOpen, setMobileWbOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -319,6 +357,89 @@ export function App() {
     }
   };
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('switchboard:leftCollapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('switchboard:leftWidth', String(Math.round(leftWidth)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [leftWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('switchboard:rightOpen', wbOpen ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [wbOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('switchboard:rightWidth', String(Math.round(rightWidth)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [rightWidth]);
+
+  useEffect(() => {
+    if (!resizingSide) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (e: MouseEvent) => {
+      const vw = window.innerWidth;
+      if (resizingSide === 'left') {
+        if (e.clientX < 120) {
+          setSidebarCollapsed(true);
+          return;
+        }
+        setSidebarCollapsed(false);
+        const reservedRight = wbOpen && activeSection === 'session' ? rightWidth : 0;
+        const maxAllowed = Math.max(
+          MIN_LEFT_WIDTH,
+          Math.min(MAX_LEFT_WIDTH, vw - reservedRight - MIN_CENTER_WIDTH)
+        );
+        const next = Math.min(maxAllowed, Math.max(MIN_LEFT_WIDTH, e.clientX));
+        setLeftWidth(next);
+      } else {
+        const rawWidth = vw - e.clientX;
+        if (rawWidth < 180) {
+          setWbOpen(false);
+          return;
+        }
+        setWbOpen(true);
+        const reservedLeft = sidebarCollapsed ? 56 : leftWidth;
+        const maxAllowed = Math.max(
+          MIN_RIGHT_WIDTH,
+          Math.min(MAX_RIGHT_WIDTH, vw - reservedLeft - MIN_CENTER_WIDTH)
+        );
+        const next = Math.min(maxAllowed, Math.max(MIN_RIGHT_WIDTH, rawWidth));
+        setRightWidth(next);
+      }
+    };
+
+    const onUp = () => setResizingSide(null);
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [resizingSide, wbOpen, activeSection, rightWidth, sidebarCollapsed, leftWidth]);
+
   if (route === 'landing') {
     return <LandingPage onLaunchApp={() => navigate('app')} />;
   }
@@ -327,6 +448,8 @@ export function App() {
     <div className="flex h-dvh bg-black text-[#ECECEC] overflow-hidden">
       <Sidebar
         collapsed={sidebarCollapsed}
+        width={leftWidth}
+        isResizing={resizingSide === 'left'}
         mobileOpen={mobileMenuOpen}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -354,6 +477,31 @@ export function App() {
         onOpenLanding={() => navigate('landing')}
         daemonOnline={daemonOnline}
       />
+
+      {/* Left Sidebar Resize Handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Geser lebar sidebar kiri (klik dua kali untuk reset)"
+        title="Geser untuk ubah lebar sidebar · Klik 2x untuk reset"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          setResizingSide('left');
+        }}
+        onDoubleClick={() => {
+          setSidebarCollapsed(false);
+          setLeftWidth(DEFAULT_LEFT_WIDTH);
+        }}
+        className="hidden md:flex w-[6px] -mx-[3px] z-20 cursor-col-resize items-center justify-center group shrink-0 select-none"
+      >
+        <div
+          className={`w-[2px] h-full transition-colors ${
+            resizingSide === 'left'
+              ? 'bg-[#666666]'
+              : 'bg-transparent group-hover:bg-[#333333]'
+          }`}
+        />
+      </div>
 
       {activeSection !== 'session' ? (
         <main className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -571,9 +719,36 @@ export function App() {
             />
           </section>
 
+          {/* Right Workbench Resize Handle */}
+          {wbOpen && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Geser lebar panel Workbench (klik dua kali untuk reset)"
+              title="Geser untuk ubah lebar panel kanan · Klik 2x untuk reset"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setResizingSide('right');
+              }}
+              onDoubleClick={() => setRightWidth(DEFAULT_RIGHT_WIDTH)}
+              className="hidden lg:flex w-[6px] -mx-[3px] z-20 cursor-col-resize items-center justify-center group shrink-0 select-none"
+            >
+              <div
+                className={`w-[2px] h-full transition-colors ${
+                  resizingSide === 'right'
+                    ? 'bg-[#666666]'
+                    : 'bg-transparent group-hover:bg-[#333333]'
+                }`}
+              />
+            </div>
+          )}
+
           <Workbench
             open={wbOpen}
+            width={rightWidth}
+            isResizing={resizingSide !== null}
             mobileOpen={mobileWbOpen}
+            onToggleOpen={() => setWbOpen((o) => !o)}
             onCloseMobile={() => setMobileWbOpen(false)}
             workspace={activeWorkspace}
             sessionId={activeSession?.id || null}

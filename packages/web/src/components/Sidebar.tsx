@@ -14,6 +14,8 @@ import { AgentLogo } from './AgentLogo';
 
 interface SidebarProps {
   collapsed: boolean;
+  width: number;
+  isResizing: boolean;
   mobileOpen: boolean;
   onToggleCollapse: () => void;
   onCloseMobile: () => void;
@@ -38,6 +40,8 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
+  width,
+  isResizing,
   mobileOpen,
   onToggleCollapse,
   onCloseMobile,
@@ -87,9 +91,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
       <aside
         aria-label="Navigasi sesi dan konfigurasi"
+        style={{ width: collapsed ? 56 : width }}
         className={[
-          'flex flex-col shrink-0 bg-[#060606] border-r border-[#161616] transition-[width,transform] duration-150 overflow-hidden',
-          collapsed ? 'w-[56px]' : 'w-[248px]',
+          'flex flex-col shrink-0 bg-[#060606] border-r border-[#161616] overflow-hidden',
+          isResizing ? 'transition-none' : 'transition-[width,transform] duration-150',
           'fixed md:static inset-y-0 left-0 z-40',
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
         ].join(' ')}

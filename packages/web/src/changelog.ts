@@ -13,6 +13,21 @@ export interface ChangelogRelease {
 // Keep in sync with CHANGELOG.md
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '0.1.1',
+    date: '2026-12-04',
+    summary: 'Windows fixes.',
+    groups: [
+      {
+        title: 'Fixed',
+        items: [
+          '`npx switchboard-dev` crashed on Windows with `ERR_UNSUPPORTED_ESM_URL_SCHEME`.',
+          'CLI agents and MCP servers installed as `.cmd` shims (Claude Code, Codex, `npx`, and others) now start on Windows.',
+          'Terminal opens on Windows using `cmd.exe` (or the shell set in Settings) instead of crashing the daemon.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.1.0',
     date: '2026-12-03',
     summary: 'First public release. Install with `npx switchboard-dev`, no clone needed.',

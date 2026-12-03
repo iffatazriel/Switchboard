@@ -1,4 +1,5 @@
-import { exec, spawn } from 'node:child_process';
+import { exec } from 'node:child_process';
+import crossSpawn from 'cross-spawn';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { getAllSettings } from '../db.js';
@@ -322,7 +323,7 @@ async function runLocalCliAgent(
     let cliLog = headerLog;
     let aborted = false;
 
-    const child = spawn(detection.resolvedPath!, args, {
+    const child = crossSpawn(detection.resolvedPath!, args, {
       cwd: ctx.workspacePath,
       env: {
         ...process.env,
@@ -339,7 +340,7 @@ async function runLocalCliAgent(
       },
     });
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       stdoutBuf += text;
       cliLog += text;
@@ -347,7 +348,7 @@ async function runLocalCliAgent(
       ctx.onStream({ type: 'text_delta', sessionId: ctx.session.id, delta: text });
     });
 
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8');
       stderrBuf += text;
       cliLog += text;

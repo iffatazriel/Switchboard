@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -63,7 +63,7 @@ console.log(`  App URL   : http://localhost:${port}/app`);
 console.log(`  Landing   : http://localhost:${port}/`);
 console.log('');
 
-await import(serverEntry);
+await import(pathToFileURL(serverEntry).href);
 
 if (openBrowser) {
   const url = `http://localhost:${port}/app`;

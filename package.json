@@ -1,6 +1,6 @@
 {
   "name": "switchboard-dev",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first multi-agent developer workbench for Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, and OpenRouter.",
   "license": "MIT",
   "repository": {
@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.14.0",
+    "cross-spawn": "7.0.6",
     "hono": "^4.7.4",
     "ws": "^8.18.1"
   },

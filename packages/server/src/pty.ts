@@ -50,9 +50,75 @@ finally:
         pass
 `;
 
+// Windows has no python `pty`: run the shell over pipes with a minimal line editor (local echo + backspace)
+function attachPipeShell(ws: WebSocket, cwd: string, preferredShell: string): void {
+  const shell = preferredShell && preferredShell !== 'auto' ? preferredShell : process.env.ComSpec || 'cmd.exe';
+  const send = (text: string) => {
+    if (ws.readyState === 1) ws.send(text.replace(/\r?\n/g, '\r\n'));
+  };
+  const child = spawn(shell, [], { cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let line = '';
+
+  child.stdout?.on('data', (chunk: Buffer) => send(chunk.toString('utf8')));
+  child.stderr?.on('data', (chunk: Buffer) => send(chunk.toString('utf8')));
+  child.on('error', (err) => {
+    send(`\r\n[pty] Gagal membuka shell (${shell}): ${err.message}\r\n`);
+    ws.close();
+  });
+  child.on('close', () => {
+    send('\r\n[pty] Sesi shell berakhir.\r\n');
+    ws.close();
+  });
+
+  const handleInput = (data: string) => {
+    for (const ch of data) {
+      if (ch === '\r' || ch === '\n') {
+        send('\r\n');
+        child.stdin?.write(`${line}\r\n`);
+        line = '';
+      } else if (ch === '\x7f' || ch === '\b') {
+        if (line.length > 0) {
+          line = line.slice(0, -1);
+          send('\b \b');
+        }
+      } else if (ch === '\x03') {
+        line = '';
+        send('^C\r\n');
+        child.stdin?.write('\r\n');
+      } else if (ch >= ' ') {
+        line += ch;
+        send(ch);
+      }
+    }
+  };
+
+  ws.on('message', (raw) => {
+    const str = raw.toString();
+    try {
+      const parsed = JSON.parse(str) as { type?: string; data?: string };
+      if (parsed.type === 'resize') return;
+      if (parsed.type === 'input' && typeof parsed.data === 'string') return handleInput(parsed.data);
+    } catch {
+      // raw fallback
+    }
+    handleInput(str);
+  });
+  ws.on('close', () => {
+    try {
+      child.kill();
+    } catch {
+      // ignore
+    }
+  });
+}
+
 export function attachPtyToWebSocket(ws: WebSocket, cwd: string): void {
   let child: ChildProcess;
   const preferredShell = (getAllSettings().defaultShell || '').trim();
+  if (process.platform === 'win32') {
+    attachPipeShell(ws, cwd, preferredShell);
+    return;
+  }
   const shellEnv = preferredShell && preferredShell !== 'auto' ? { SHELL: preferredShell } : {};
   try {
     child = spawn('python3', ['-u', '-c', PYTHON_PTY_SCRIPT], {
@@ -66,6 +132,12 @@ export function attachPtyToWebSocket(ws: WebSocket, cwd: string): void {
     return;
   }
 
+  child.on('error', (err) => {
+    if (ws.readyState === 1) {
+      ws.send(`\r\n[pty] Gagal membuka PTY (butuh python3): ${err.message}\r\n`);
+      ws.close();
+    }
+  });
   child.stdout?.on('data', (chunk: Buffer) => {
     if (ws.readyState === 1) ws.send(chunk.toString('utf8'));
   });

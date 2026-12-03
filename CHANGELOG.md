@@ -2,6 +2,15 @@
 
 All notable changes to Switchboard. Also shown at [useswitchboard.vercel.app/changelog](https://useswitchboard.vercel.app/changelog).
 
+## 0.1.1 — 2026-12-04
+
+Windows fixes.
+
+### Fixed
+- `npx switchboard-dev` crashed on Windows with `ERR_UNSUPPORTED_ESM_URL_SCHEME`.
+- CLI agents and MCP servers installed as `.cmd` shims (Claude Code, Codex, `npx`, and others) now start on Windows.
+- Terminal opens on Windows using `cmd.exe` (or the shell set in Settings) instead of crashing the daemon.
+
 ## 0.1.0 — 2026-12-03
 
 First public release. Install with `npx switchboard-dev`, no clone needed.

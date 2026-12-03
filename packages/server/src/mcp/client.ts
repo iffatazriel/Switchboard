@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import crossSpawn from 'cross-spawn';
 import type { McpServer } from '../types.js';
 
 export interface McpToolDef {
@@ -24,7 +24,7 @@ async function runStdioRpc<T>(
   timeoutMs = 15000
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const child = spawn(server.command, server.args, {
+    const child = crossSpawn(server.command, server.args, {
       cwd,
       env: { ...process.env, ...server.env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -52,12 +52,12 @@ async function runStdioRpc<T>(
     }, timeoutMs);
 
     const send = (obj: Record<string, unknown>) => {
-      if (child.stdin.writable) {
-        child.stdin.write(JSON.stringify(obj) + '\n');
+      if (child.stdin?.writable) {
+        child.stdin?.write(JSON.stringify(obj) + '\n');
       }
     };
 
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderrBuf += chunk.toString('utf8');
     });
 
@@ -69,7 +69,7 @@ async function runStdioRpc<T>(
       }
     });
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';

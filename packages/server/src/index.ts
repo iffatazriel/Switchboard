@@ -774,7 +774,7 @@ if (STATIC_WEB_DIR) {
     }
     const safeRel = reqPath.replace(/^\/+/, '');
     const candidate = path.resolve(STATIC_WEB_DIR, safeRel);
-    if (safeRel && candidate.startsWith(STATIC_WEB_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    if (safeRel && candidate.startsWith(STATIC_WEB_DIR + path.sep) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const ext = path.extname(candidate).toLowerCase();
       return c.body(fs.readFileSync(candidate), 200, {
         'Content-Type': MIME_MAP[ext] || 'application/octet-stream',

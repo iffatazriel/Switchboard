@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import crossSpawn from 'cross-spawn';
 import type { AgentConfig, AgentDetection } from '../types.js';
 
 const execFileAsync = promisify(execFile);
@@ -9,21 +10,39 @@ async function resolveBinary(cmd: string): Promise<string | null> {
   try {
     const whichCmd = process.platform === 'win32' ? 'where' : 'which';
     const { stdout } = await execFileAsync(whichCmd, [cmd.trim()], { timeout: 2500 });
-    const first = stdout.split(/\r?\n/).find((l) => l.trim().length > 0);
-    return first ? first.trim() : null;
+    const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // `where` also lists extensionless shell shims on Windows, which cannot be spawned
+    const first =
+      process.platform === 'win32' ? lines.find((l) => /\.(exe|cmd|bat|com)$/i.test(l)) || lines[0] : lines[0];
+    return first || null;
   } catch {
     return null;
   }
 }
 
 async function readVersion(resolvedPath: string): Promise<string | null> {
-  try {
-    const { stdout, stderr } = await execFileAsync(resolvedPath, ['--version'], { timeout: 2500 });
-    const text = (stdout || stderr || '').trim().split(/\r?\n/)[0];
-    return text ? text.slice(0, 80) : null;
-  } catch {
-    return null;
-  }
+  return new Promise((resolve) => {
+    let out = '';
+    let child: ReturnType<typeof crossSpawn>;
+    try {
+      child = crossSpawn(resolvedPath, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      resolve(null);
+      return;
+    }
+    const timer = setTimeout(() => child.kill(), 2500);
+    child.stdout?.on('data', (d: Buffer) => (out += d.toString('utf8')));
+    child.stderr?.on('data', (d: Buffer) => (out += d.toString('utf8')));
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on('close', () => {
+      clearTimeout(timer);
+      const text = out.trim().split(/\r?\n/)[0];
+      resolve(text ? text.slice(0, 80) : null);
+    });
+  });
 }
 
 export async function detectAgent(agent: AgentConfig): Promise<AgentDetection> {

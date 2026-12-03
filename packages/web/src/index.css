@@ -48,3 +48,23 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: #303030;
 }
+
+@keyframes sb-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.sb-marquee-track {
+  animation: sb-marquee 32s linear infinite;
+}
+.sb-marquee:hover .sb-marquee-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-marquee-track {
+    animation: none;
+  }
+}

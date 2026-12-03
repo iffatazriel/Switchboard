@@ -1,32 +1,32 @@
+<div align="center">
+
+<img src="packages/web/public/favicon.svg" width="72" height="72" alt="Switchboard logo" />
+
 # Switchboard
 
 **Every coding agent. One obsidian workbench.**
 
-[Website](https://useswitchboard.vercel.app) · [npm](https://www.npmjs.com/package/switchboard-dev) · `npx switchboard-dev`
+Run Claude Code, Codex, Gemini CLI, Command Code, OpenCode, Ollama, and OpenRouter side by side,<br />
+and hand off tasks between them without losing context.
 
-Switchboard is a local-first, agent-agnostic developer workspace that lets you run local CLI/ACP coding agents and OpenAI-compatible API agents side by side — with seamless context handoff, GitHub-native Skills, live MCP tool execution, Git Worktree isolation, and a real interactive PTY terminal.
+[![npm](https://img.shields.io/npm/v/switchboard-dev?color=000&labelColor=111&style=flat-square)](https://www.npmjs.com/package/switchboard-dev)
+[![node](https://img.shields.io/badge/node-%E2%89%A522.5-000?labelColor=111&style=flat-square)](https://nodejs.org)
+[![license](https://img.shields.io/badge/license-MIT-000?labelColor=111&style=flat-square)](LICENSE)
 
-## Supported Agents
+[Website](https://useswitchboard.vercel.app) · [npm](https://www.npmjs.com/package/switchboard-dev) · [Changelog](CHANGELOG.md)
 
-- **Local CLI & ACP (auto-detected):** Claude Code, Command Code (`cmd --headless`), Codex, Gemini CLI, OpenCode, or any custom CLI command.
-- **API Providers (live model discovery):** OpenRouter, Ollama, OpenAI-compatible endpoints (`/v1/models` & `/api/tags`).
+</div>
 
-## Key Features
+<br />
 
-- **Zero-Loss Agent Handoff:** Switch agents mid-session while carrying full conversation history, workspace Memory, active Skills, MCP servers, and Git diffs.
-- **Live Model Discovery & Reasoning Effort:** Auto-fetch models from `/v1/models` or Ollama `/api/tags`, and tune reasoning effort (`low` / `medium` / `high` / `max`) directly in the composer.
-- **GitHub Skills & Native MCP Runtime:** Paste any GitHub repo link to import `SKILL.md` or MCP servers. Built-in JSON-RPC 2.0 client (`stdio` & `SSE`) discovers and executes real MCP tools natively.
-- **Per-Agent Capabilities & Interactive Approvals:** Toggle Read Files, Edit Files, Run Shell, Web Fetch, MCP Tools, and Vision per agent. Pause sensitive writes or shell commands with inline **Approve / Reject** cards.
-- **Git Worktree per Session:** Isolate parallel agent sessions onto dedicated Git worktree branches in one click.
-- **Interactive PTY Terminal:** Embedded `xterm.js` terminal wired to a real POSIX PTY (`/ws/pty`) scoped to your workspace or active worktree.
-- **`@file` Mentions, `/skill` Autocomplete & Image Paste:** Attach screenshots or reference files directly from the composer.
+<img src="docs/demo.png" alt="Switchboard workspace: Claude Code plans, Command Code edits on a worktree, Codex runs tests" />
 
 ## Quickstart
 
-Requires **Node.js 22.5+** (Node 24 recommended). No `git clone` required:
+No clone needed. Requires **Node.js 22.5+** (Node 24 recommended).
 
 ```bash
-# Run instantly inside any repository
+# Run inside any repository
 npx switchboard-dev
 
 # Or install globally
@@ -34,21 +34,66 @@ npm install -g switchboard-dev
 switchboard
 ```
 
-Options:
-- `npx switchboard-dev --port 4310` — custom port
-- `npx switchboard-dev --cwd /path/to/repo` — open a specific repository
-- `npx switchboard-dev --no-open` — start server without opening browser
+Switchboard starts a local daemon and opens `http://localhost:4310/app`.
 
-All sessions, Skills, MCP configs, Memory, and settings are stored locally in SQLite (`~/.switchboard/agent-hub.sqlite`). Your source code, CLI auth, and API keys stay on your machine.
+| Option | Description |
+| --- | --- |
+| `--port 4310` | Use a custom port |
+| `--cwd /path/to/repo` | Open a specific repository |
+| `--no-open` | Start without opening the browser |
 
-## Local Development
+## Supported agents
+
+| Type | Agents |
+| --- | --- |
+| **Local CLI** (auto-detected) | Claude Code, Codex, Gemini CLI, Command Code, OpenCode, or any custom CLI |
+| **API** (live model list) | OpenRouter, Ollama, any OpenAI-compatible endpoint |
+
+## Features
+
+**Agents and handoff**
+- **Handoff without losing context:** switch agents mid-session; history, Memory, Skills, MCP servers, and Git diffs carry over.
+- **Model and effort picker:** models are fetched live, with reasoning effort `low` / `medium` / `high` / `max`.
+- **Capabilities and approvals:** toggle file, shell, web, MCP, and vision access per agent; approve or reject risky actions inline.
+
+**Workspace**
+- **Git Worktree per session:** run parallel agents on isolated branches.
+- **Real terminal:** `xterm.js` connected to a PTY in your workspace or worktree.
+- **Changes panel:** diff, commit, push, and open pull requests on GitHub.
+- **Composer:** `@file` mentions, `/skill` autocomplete, and image paste.
+
+**Customize**
+- **Skills:** write `SKILL.md` or import from any GitHub repo.
+- **MCP servers:** native `stdio` and `SSE` client, so agents use real MCP tools.
+- **Auto-Memory and Auto-Skill:** sessions suggest new Memory and Skills; review them or auto-save.
+- **Automations:** run agents on an interval, daily, or cron schedule.
+- **Channels:** Telegram, Discord, Slack, and webhooks for results and two-way chat.
+
+## Security
+
+Switchboard runs agents that can edit files and run shell commands, so the daemon is locked down by default:
+
+- Listens on `127.0.0.1` only.
+- Every API, WebSocket, and terminal request needs a local token, stored in `~/.switchboard/auth-token` (mode `0600`).
+- Requests from other websites are rejected (strict CORS, Host header check against DNS rebinding).
+- GitHub tokens are never written to `.git/config` and are excluded from backups.
+
+Sessions, Skills, MCP configs, Memory, and settings are stored in SQLite under `~/.switchboard/`. Your code, CLI logins, and API keys stay on your machine.
+
+## Local development
 
 ```bash
 pnpm install
-pnpm dev
+pnpm dev          # server on :4310, web on :5173
+pnpm typecheck
+pnpm build:pkg    # build the npm package
 ```
 
-## Architecture
+| Package | Stack |
+| --- | --- |
+| `packages/web` | React 19, Vite, TypeScript, Tailwind CSS v4, `xterm.js` |
+| `packages/server` | Node.js, Hono, WebSocket, `node:sqlite`, MCP client, CLI/API adapters |
 
-- `packages/web` — React 19, Vite, TypeScript, Tailwind CSS v4, `xterm.js`
-- `packages/server` — Node.js, Hono, WebSocket (`/ws` & `/ws/pty`), SQLite (`node:sqlite`), Native MCP JSON-RPC 2.0 client, CLI/ACP/API adapters
+## License
+
+[MIT](LICENSE)

@@ -66,20 +66,27 @@ function readStoredBool(key: string, fallback: boolean): boolean {
   }
 }
 
+type Route = 'landing' | 'changelog' | 'app';
+
+function routeFromPath(): Route {
+  const path = window.location.pathname;
+  if (path.startsWith('/app')) return 'app';
+  if (path.startsWith('/changelog')) return 'changelog';
+  return 'landing';
+}
+
 export function App() {
-  const [route, setRoute] = useState<'landing' | 'app'>(() =>
-    window.location.pathname.startsWith('/app') ? 'app' : 'landing'
-  );
-  const navigate = useCallback((next: 'landing' | 'app') => {
+  const [route, setRoute] = useState<Route>(routeFromPath);
+  const navigate = useCallback((next: Route) => {
     setRoute(next);
-    const targetPath = next === 'app' ? '/app' : '/';
+    const targetPath = next === 'app' ? '/app' : next === 'changelog' ? '/changelog' : '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
   }, []);
 
   useEffect(() => {
-    const onPop = () => setRoute(window.location.pathname.startsWith('/app') ? 'app' : 'landing');
+    const onPop = () => setRoute(routeFromPath());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -504,8 +511,14 @@ export function App() {
     };
   }, [resizingSide, wbOpen, activeSection, rightWidth, sidebarCollapsed, leftWidth]);
 
-  if (route === 'landing') {
-    return <LandingPage onLaunchApp={() => navigate('app')} />;
+  if (route !== 'app') {
+    return (
+      <LandingPage
+        view={route === 'changelog' ? 'changelog' : 'home'}
+        onNavigate={(v) => navigate(v === 'changelog' ? 'changelog' : 'landing')}
+        onLaunchApp={() => navigate('app')}
+      />
+    );
   }
 
   // Hosted landing (e.g. Vercel) has no local daemon: explain how to run it instead of a broken workspace

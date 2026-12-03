@@ -1,0 +1,56 @@
+export interface ChangelogGroup {
+  title: string;
+  items: string[];
+}
+
+export interface ChangelogRelease {
+  version: string;
+  date: string;
+  summary: string;
+  groups: ChangelogGroup[];
+}
+
+// Keep in sync with CHANGELOG.md
+export const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '0.1.0',
+    date: '2026-12-03',
+    summary: 'First public release. Install with `npx switchboard-dev`, no clone needed.',
+    groups: [
+      {
+        title: 'Agents',
+        items: [
+          'Local CLI agents: Claude Code, Codex, Gemini CLI, Command Code, OpenCode, plus any custom CLI.',
+          'API agents: OpenRouter, Ollama, and OpenAI-compatible endpoints with live model lists.',
+          'Hand off a session to another agent with history, Memory, Skills, MCP, and diffs.',
+          'Reasoning effort (low / medium / high / max), per-agent capabilities, and inline approvals.',
+        ],
+      },
+      {
+        title: 'Workspace',
+        items: [
+          'Git Worktree per session, real PTY terminal, and a Changes panel with commit and push.',
+          'GitHub: connect with gh CLI, token, or browser login; clone repos; open and update pull requests.',
+          'Resizable, collapsible sidebars and a simple composer with @file, /skill, and image paste.',
+        ],
+      },
+      {
+        title: 'Customize',
+        items: [
+          'Skills (SKILL.md or GitHub import) and native MCP servers (stdio and SSE).',
+          'Auto-Memory and Auto-Skill suggestions after each session.',
+          'Automations on interval, daily, or cron schedules.',
+          'Channels: Telegram, Discord, Slack, and webhooks.',
+        ],
+      },
+      {
+        title: 'Security',
+        items: [
+          'Daemon listens on 127.0.0.1 only.',
+          'Local token required for every API, WebSocket, and terminal request.',
+          'Strict CORS and Host header checks against DNS rebinding.',
+        ],
+      },
+    ],
+  },
+];

@@ -14,9 +14,12 @@ import {
 import { AgentLogo } from './AgentLogo';
 import { HeroLiveDemo } from './HeroLiveDemo';
 import { BrandMark } from './BrandMark';
+import { CHANGELOG } from '../changelog';
 
 interface LandingPageProps {
   onLaunchApp: () => void;
+  view?: 'home' | 'changelog';
+  onNavigate?: (view: 'home' | 'changelog') => void;
 }
 
 type Lang = 'en' | 'id';
@@ -27,6 +30,9 @@ const COPY = {
     navProduct: 'Product',
     navFeatures: 'Bento',
     navQuickstart: 'Quickstart',
+    navChangelog: 'Changelog',
+    changelogTitle: 'Changelog',
+    changelogSub: 'New features and fixes in every Switchboard release.',
     launch: 'Open App',
     badge: 'LOCAL-FIRST MULTI-AGENT WORKBENCH',
     heroLine1: 'Every coding agent.',
@@ -79,6 +85,9 @@ const COPY = {
     navProduct: 'Produk',
     navFeatures: 'Fitur',
     navQuickstart: 'Mulai Cepat',
+    navChangelog: 'Changelog',
+    changelogTitle: 'Changelog',
+    changelogSub: 'Fitur baru dan perbaikan di setiap rilis Switchboard.',
     launch: 'Buka App',
     badge: 'WORKBENCH MULTI-AGENT LOKAL',
     heroLine1: 'Semua coding agent.',
@@ -139,7 +148,7 @@ const LOGO_STRIP = [
   { logo: 'openrouter', label: 'OpenRouter' },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp, view = 'home', onNavigate }) => {
   const [lang, setLang] = useState<Lang>('en');
   const [effort, setEffort] = useState<Effort>('high');
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -167,6 +176,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
     }
   };
 
+  const go = (e: React.MouseEvent, target: 'home' | 'changelog') => {
+    if (!onNavigate) return;
+    e.preventDefault();
+    onNavigate(target);
+    window.scrollTo(0, 0);
+  };
+
   return (
     <div className="min-h-screen bg-black text-[#ECECEC] selection:bg-[#262626] selection:text-white overflow-x-clip relative">
       {/* Architectural dot-grid & soft top sheen (100% pure monochrome) */}
@@ -192,20 +208,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
       {/* Sticky Navbar */}
       <div className="sticky top-0 z-40 bg-black/80 backdrop-blur-xl border-b border-white/[0.07]">
         <header className="max-w-[1120px] mx-auto h-[56px] px-5 flex items-center justify-between gap-4">
-          <a href="#" className="flex items-center gap-2.5">
+          <a href="/" onClick={(e) => go(e, 'home')} className="flex items-center gap-2.5">
             <BrandMark size={26} className="shrink-0" />
             <span className="text-[13.5px] font-semibold tracking-[-0.02em]">Switchboard</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-[12.5px] text-[#8A8A8A]">
-            <a href="#product" className="hover:text-white transition-colors">
+            <a href="/#product" className="hover:text-white transition-colors">
               {t.navProduct}
             </a>
-            <a href="#features" className="hover:text-white transition-colors">
+            <a href="/#features" className="hover:text-white transition-colors">
               {t.navFeatures}
             </a>
-            <a href="#quickstart" className="hover:text-white transition-colors">
+            <a href="/#quickstart" className="hover:text-white transition-colors">
               {t.navQuickstart}
+            </a>
+            <a
+              href="/changelog"
+              onClick={(e) => go(e, 'changelog')}
+              className={`transition-colors ${view === 'changelog' ? 'text-white' : 'hover:text-white'}`}
+            >
+              {t.navChangelog}
             </a>
           </nav>
 
@@ -237,6 +260,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
       </div>
 
       <main className="relative z-10">
+        {view === 'changelog' ? (
+          <ChangelogView title={t.changelogTitle} sub={t.changelogSub} />
+        ) : (
+        <>
         {/* Hero */}
         <section id="product" className="max-w-[1080px] mx-auto px-5 pt-20 sm:pt-28 pb-16 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] border border-white/[0.09] font-mono text-[10.5px] tracking-[0.08em] text-[#9A9A9A]">
@@ -288,13 +315,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
             <div className="font-mono text-[10.5px] tracking-[0.14em] text-[#555555] uppercase mb-6">
               {t.worksWith}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
-              {LOGO_STRIP.map((item) => (
-                <div key={item.logo} className="inline-flex items-center gap-2 text-[13.5px] text-[#9A9A9A] hover:text-white transition-colors">
-                  <AgentLogo logo={item.logo} size={18} />
-                  <span>{item.label}</span>
-                </div>
-              ))}
+            <div
+              className="sb-marquee overflow-hidden"
+              style={{
+                maskImage: 'linear-gradient(90deg, transparent, black 12%, black 88%, transparent)',
+                WebkitMaskImage: 'linear-gradient(90deg, transparent, black 12%, black 88%, transparent)',
+              }}
+            >
+              <div className="sb-marquee-track flex w-max">
+                {[0, 1].map((copy) => (
+                  <div key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
+                    {LOGO_STRIP.map((item) => (
+                      <div
+                        key={item.logo}
+                        className="inline-flex items-center gap-2.5 pr-12 text-[14px] text-[#9A9A9A] hover:text-white transition-colors whitespace-nowrap"
+                      >
+                        <AgentLogo logo={item.logo} size={20} />
+                        <span>{item.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -559,6 +601,8 @@ $ switchboard
             SWITCHBOARD
           </div>
         </section>
+        </>
+        )}
       </main>
 
       {/* Footer */}
@@ -578,3 +622,53 @@ $ switchboard
     </div>
   );
 };
+
+const renderInline = (text: string) =>
+  text.split(/(`[^`]+`)/g).map((part, i) =>
+    part.startsWith('`') ? (
+      <code key={i} className="font-mono text-[0.92em] text-[#ECECEC] bg-[#111111] border border-[#1F1F1F] rounded px-1 py-px">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+
+const ChangelogView: React.FC<{ title: string; sub: string }> = ({ title, sub }) => (
+  <section className="max-w-[760px] mx-auto px-5 pt-20 sm:pt-24 pb-24">
+    <h1 className="text-[40px] sm:text-[48px] font-semibold tracking-[-0.04em] leading-none">{title}</h1>
+    <p className="mt-4 text-[15px] text-[#8A8A8A]">{sub}</p>
+
+    <div className="mt-14 flex flex-col">
+      {CHANGELOG.map((release) => (
+        <article
+          key={release.version}
+          className="grid sm:grid-cols-[140px_1fr] gap-4 sm:gap-10 py-10 border-t border-white/[0.07] first:border-t-0 first:pt-0"
+        >
+          <div className="sm:pt-1">
+            <div className="font-mono text-[13px] text-white">v{release.version}</div>
+            <div className="mt-1 font-mono text-[11.5px] text-[#555555]">{release.date}</div>
+          </div>
+          <div>
+            <p className="text-[15.5px] text-[#DADADA] leading-relaxed">{renderInline(release.summary)}</p>
+            <div className="mt-7 flex flex-col gap-7">
+              {release.groups.map((group) => (
+                <div key={group.title}>
+                  <h3 className="font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#666666]">{group.title}</h3>
+                  <ul className="mt-3 flex flex-col gap-2">
+                    {group.items.map((item) => (
+                      <li key={item} className="flex gap-3 text-[14px] text-[#A8A8A8] leading-relaxed">
+                        <span className="mt-[9px] w-1 h-1 rounded-full bg-[#4A4A4A] shrink-0" />
+                        <span>{renderInline(item)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+);

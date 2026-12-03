@@ -177,19 +177,31 @@ export const Composer: React.FC<ComposerProps> = ({
     setFileIdx(0);
   };
 
-  const addImageFiles = (files: FileList | File[]) => {
-    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
-    for (const file of list.slice(0, 4 - attachments.length)) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          onAttachmentsChange([
-            ...attachments,
-            { name: file.name || 'screenshot.png', mimeType: file.type, dataUrl: reader.result },
-          ]);
-        }
-      };
-      reader.readAsDataURL(file);
+  const addImageFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files)
+      .filter((f) => f.type.startsWith('image/'))
+      .slice(0, Math.max(0, 4 - attachments.length));
+    if (list.length === 0) return;
+
+    const loaded = await Promise.all(
+      list.map(
+        (file) =>
+          new Promise<ImageAttachment | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve(
+                typeof reader.result === 'string'
+                  ? { name: file.name || 'screenshot.png', mimeType: file.type, dataUrl: reader.result }
+                  : null
+              );
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+    const valid = loaded.filter((x): x is ImageAttachment => x !== null);
+    if (valid.length > 0) {
+      onAttachmentsChange([...attachments, ...valid]);
     }
   };
 

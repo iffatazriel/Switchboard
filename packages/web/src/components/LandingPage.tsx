@@ -4,13 +4,11 @@ import {
   ArrowRightLeft,
   Check,
   Copy,
-  Cpu,
   GitBranch,
-  Layers,
+  Lock,
   Plug,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Terminal,
 } from 'lucide-react';
 import { AgentLogo } from './AgentLogo';
@@ -20,136 +18,244 @@ interface LandingPageProps {
 }
 
 type Lang = 'en' | 'id';
+type Effort = 'low' | 'medium' | 'high' | 'max';
 
 const COPY = {
   en: {
-    navFeatures: 'Features',
-    navAgents: 'Agents',
+    navWorkflow: 'Workflow',
+    navCapabilities: 'Capabilities',
     navQuickstart: 'Quickstart',
-    launch: 'Launch Workspace',
-    eyebrow: 'LOCAL-FIRST MULTI-AGENT WORKBENCH',
-    heroTitle1: 'One dark workbench for',
-    heroTitle2: 'every coding agent.',
+    launch: 'Open App',
+    badge: 'Local-first · Open architecture · v1.0',
+    heroLine1: 'Every coding agent.',
+    heroLine2: 'One quiet workbench.',
     heroSub:
-      'Run Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, and OpenRouter side by side. Hand off tasks mid-flight without losing repository context, Git diffs, Skills, MCP tools, or Memory.',
-    ctaPrimary: 'Open Live Workspace',
+      'Use Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, and OpenRouter in a single true-black workspace — with zero-loss handoff, live MCP tools, Git worktrees, and a real PTY terminal.',
+    ctaPrimary: 'Launch Workspace',
     ctaCopy: 'Copy quickstart',
     copied: 'Copied',
-    previewLabel: 'Interactive Handoff Preview',
-    previewHint: 'Click an agent to switch mid-session',
-    agentsHeading: 'Use the subscriptions & models you already pay for',
-    agentsSub:
-      'Auto-detects local CLI/ACP binaries (including your existing Command Code, Claude Code, or Codex plans) and discovers live models from any OpenAI-compatible API or Ollama.',
-    featuresHeading: 'Built for daily shipping, not toy demos',
-    features: [
+    worksWith: 'WORKS WITH YOUR EXISTING CLI PLANS & API KEYS',
+    previewHint: 'Try switching agents or effort level',
+    flowEyebrow: 'SEAMLESS HANDOFF',
+    flowTitle: 'Stop restarting context when you switch agents.',
+    flowSub:
+      'Plan with one model, implement with another, and verify with a third. Memory, GitHub Skills, MCP servers, and Git diffs move automatically with every handoff.',
+    flowSteps: [
       {
-        title: 'Seamless Agent Handoff',
-        desc: 'Plan with Claude Code, implement with Command Code or Codex, and review diffs with Gemini or OpenRouter. Full history, Memory, Skills, and Git diff travel with the task.',
+        num: '01',
+        stage: 'Plan & Scope',
+        agent: 'Claude Code',
+        logo: 'claude',
+        detail: 'Reads repo architecture, @file mentions, and shared Memory to draft a clear checklist.',
       },
       {
-        title: 'GitHub-Native Skills & Live MCP',
-        desc: 'Paste any GitHub repo URL to import SKILL.md workflows or MCP servers. Native JSON-RPC 2.0 stdio/SSE runtime exposes real MCP tools directly to API agents.',
+        num: '02',
+        stage: 'Build on Worktree',
+        agent: 'Command Code',
+        logo: 'commandcode',
+        detail: 'Uses your local subscription plan on an isolated Git worktree branch so nothing collides.',
       },
       {
-        title: 'Auto Model Discovery & Reasoning Effort',
-        desc: 'Automatically fetches available models from /v1/models and Ollama /api/tags. Switch models and reasoning effort (low / medium / high / max) right from the composer.',
-      },
-      {
-        title: 'Capabilities & Human-in-the-Loop Approvals',
-        desc: 'Toggle Read Files, Edit Files, Run Shell, Web, MCP, and Vision per agent. Pause sensitive writes or shell commands with inline Approve / Reject cards.',
-      },
-      {
-        title: 'Isolated Git Worktrees per Session',
-        desc: 'Spin up a dedicated Git worktree branch per session in one click so parallel agents never overwrite each other’s changes.',
-      },
-      {
-        title: 'Real Interactive PTY Terminal',
-        desc: 'Built-in xterm.js terminal wired to a live POSIX PTY scoped to your workspace or active worktree — full ANSI color, resize, and interactive prompts.',
+        num: '03',
+        stage: 'Review & Ship',
+        agent: 'Codex / OpenRouter',
+        logo: 'codex',
+        detail: 'Audits the live diff, runs tests with interactive approvals, and commits straight from Workbench.',
       },
     ],
-    quickHeading: 'Runs 100% on your machine',
-    quickSub: 'Local SQLite database. Your source code, local CLI auth, and API keys never leave your computer.',
-    footerTag: 'Switchboard — Local-first multi-agent developer workbench.',
+    capEyebrow: 'CAPABILITIES',
+    capTitle: 'Engineered for daily shipping.',
+    capSub: 'Pure monochrome precision. No clutter, no cloud lock-in, no copy-pasting between terminals.',
+    features: [
+      {
+        num: '01',
+        title: 'Zero-Loss Agent Handoff',
+        desc: 'Hand off any active session between CLI, ACP, and API agents while keeping full chat history, Memory rules, active Skills, and Git diff intact.',
+      },
+      {
+        num: '02',
+        title: 'GitHub Skills & Native MCP Runtime',
+        desc: 'Paste any GitHub repo URL to import SKILL.md workflows or MCP servers. Built-in JSON-RPC 2.0 client (stdio & SSE) executes real MCP tools live.',
+      },
+      {
+        num: '03',
+        title: 'Live Model Discovery & Reasoning Effort',
+        desc: 'Auto-fetches models from /v1/models and Ollama /api/tags. Switch models and reasoning effort (low / medium / high / max) directly in the composer.',
+      },
+      {
+        num: '04',
+        title: 'Per-Agent Capabilities & Approvals',
+        desc: 'Granular toggles for Read, Edit, Shell, Web, MCP, and Vision. Ask mode pauses writes and shell commands with clean Approve / Reject cards.',
+      },
+      {
+        num: '05',
+        title: 'Isolated Git Worktrees',
+        desc: 'Create a dedicated Git worktree per session in one click so multiple agents can work on parallel branches without overwriting each other.',
+      },
+      {
+        num: '06',
+        title: 'Interactive xterm.js PTY Terminal',
+        desc: 'Full POSIX PTY terminal embedded in the Workbench, automatically scoped to the active workspace or worktree with ANSI color and resize support.',
+      },
+    ],
+    quickEyebrow: 'LOCAL-FIRST BY DESIGN',
+    quickTitle: 'Up and running in 30 seconds.',
+    quickSub: 'Stored in local SQLite. Your code, CLI credentials, and API keys never leave your machine.',
+    pills: ['Local SQLite', 'Bring Your Own CLI & API', 'Zero Telemetry'],
+    finalTitle: 'Ready to unify your agents?',
+    finalSub: 'Open the live workspace right now or run Switchboard locally on your machine.',
+    footerLeft: 'Switchboard — Local-first multi-agent workbench.',
   },
   id: {
-    navFeatures: 'Fitur',
-    navAgents: 'Agents',
+    navWorkflow: 'Alur Kerja',
+    navCapabilities: 'Fitur Inti',
     navQuickstart: 'Mulai Cepat',
-    launch: 'Buka Workspace',
-    eyebrow: 'WORKBENCH MULTI-AGENT LOKAL',
-    heroTitle1: 'Satu ruang kerja gelap untuk',
-    heroTitle2: 'semua coding agent.',
+    launch: 'Buka App',
+    badge: 'Local-first · Arsitektur terbuka · v1.0',
+    heroLine1: 'Semua coding agent.',
+    heroLine2: 'Satu ruang kerja tenang.',
     heroSub:
-      'Jalankan Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, dan OpenRouter dalam satu tempat. Oper task di tengah jalan tanpa kehilangan konteks repo, Git diff, Skills, MCP, maupun Memory.',
-    ctaPrimary: 'Buka Workspace Sekarang',
+      'Gunakan Claude Code, Command Code, Codex, Gemini CLI, OpenCode, Ollama, dan OpenRouter dalam satu workspace true-black — lengkap dengan oper agent tanpa putus konteks, MCP runtime, Git worktree, dan terminal PTY asli.',
+    ctaPrimary: 'Buka Workspace',
     ctaCopy: 'Salin perintah',
     copied: 'Tersalin',
-    previewLabel: 'Preview Interaktif Oper Agent',
-    previewHint: 'Klik agent di bawah untuk simulasi handoff',
-    agentsHeading: 'Pakai langganan & model yang sudah kamu punya',
-    agentsSub:
-      'Otomatis mendeteksi CLI/ACP lokal (termasuk langganan Command Code, Claude Code, atau Codex) dan membaca daftar model live dari API OpenAI-compatible maupun Ollama.',
-    featuresHeading: 'Dibangun untuk kerja harian, bukan sekadar demo',
-    features: [
+    worksWith: 'LANGSUNG PAKAI LANGGANAN CLI & API KEY YANG SUDAH KAMU PUNYA',
+    previewHint: 'Coba klik agent atau level effort di atas',
+    flowEyebrow: 'OPER AGENT MULUS',
+    flowTitle: 'Nggak perlu ulang konteks setiap ganti agent.',
+    flowSub:
+      'Rancang dengan satu agent, eksekusi dengan agent lain, dan review pakai model favoritmu. Memory, Skills GitHub, MCP, dan Git diff otomatis ikut terbawa.',
+    flowSteps: [
       {
-        title: 'Oper Agent Tanpa Putus Konteks',
-        desc: 'Buat rencana di Claude Code, eksekusi di Command Code atau Codex, lalu review diff di Gemini atau OpenRouter. Riwayat, Memory, Skills, dan Git diff ikut terbawa.',
+        num: '01',
+        stage: 'Rancang & Scope',
+        agent: 'Claude Code',
+        logo: 'claude',
+        detail: 'Membaca struktur repo, mention @file, dan Memory bersama untuk menyusun rencana kerja.',
       },
       {
-        title: 'Import Skills & MCP dari Link GitHub',
-        desc: 'Cukup tempel link repo GitHub untuk impor SKILL.md atau MCP server. Client JSON-RPC 2.0 (stdio/SSE) mengeksekusi tool MCP langsung dari agent.',
+        num: '02',
+        stage: 'Eksekusi di Worktree',
+        agent: 'Command Code',
+        logo: 'commandcode',
+        detail: 'Memakai paket langganan lokalmu di branch Git worktree terpisah agar perubahan tidak bertabrakan.',
       },
       {
-        title: 'Auto-Detect Model & Reasoning Effort',
-        desc: 'Otomatis membaca model tersedia dari /v1/models dan Ollama /api/tags. Ganti model dan tingkat reasoning (low / medium / high / max) langsung dari composer.',
-      },
-      {
-        title: 'Capabilities & Approval Interaktif',
-        desc: 'Atur izin Read Files, Edit Files, Run Shell, Web, MCP, dan Vision per agent. Mode Tanya Dulu akan mem-pause eksekusi dengan kartu Izinkan / Tolak.',
-      },
-      {
-        title: 'Git Worktree Terisolasi per Sesi',
-        desc: 'Satu klik untuk bikin branch Git Worktree terpisah per sesi supaya dua agent paralel tidak saling menimpa file.',
-      },
-      {
-        title: 'Terminal PTY Interaktif (xterm.js)',
-        desc: 'Terminal xterm.js asli terhubung ke POSIX PTY di folder workspace atau worktree aktif — mendukung warna ANSI dan prompt interaktif.',
+        num: '03',
+        stage: 'Review & Commit',
+        agent: 'Codex / OpenRouter',
+        logo: 'codex',
+        detail: 'Mengaudit diff langsung, menjalankan tes dengan kartu Approval, lalu commit dari Workbench.',
       },
     ],
-    quickHeading: 'Jalan 100% di mesin lokal kamu',
-    quickSub: 'Database SQLite lokal. Kode sumber, login CLI, dan API key tidak pernah dikirim ke server pihak ketiga.',
-    footerTag: 'Switchboard — Workbench multi-agent lokal untuk developer.',
+    capEyebrow: 'FITUR INTI',
+    capTitle: 'Dirancang untuk kerja harian.',
+    capSub: 'Monokrom presisi yang nyaman di mata. Tanpa bloat, tanpa ketergantungan cloud.',
+    features: [
+      {
+        num: '01',
+        title: 'Oper Agent Tanpa Putus Konteks',
+        desc: 'Oper sesi aktif antar CLI, ACP, dan API agent sambil mempertahankan riwayat chat, Memory, Skills aktif, dan Git diff.',
+      },
+      {
+        num: '02',
+        title: 'Import Skills GitHub & Native MCP',
+        desc: 'Tempel link repo GitHub untuk impor SKILL.md atau MCP server. Client JSON-RPC 2.0 (stdio & SSE) mengeksekusi tool MCP langsung.',
+      },
+      {
+        num: '03',
+        title: 'Auto-Detect Model & Reasoning Effort',
+        desc: 'Otomatis membaca model dari /v1/models dan Ollama /api/tags. Ganti model serta level effort (low / medium / high / max) langsung di composer.',
+      },
+      {
+        num: '04',
+        title: 'Capabilities & Approval Interaktif',
+        desc: 'Atur izin Read, Edit, Shell, Web, MCP, dan Vision per agent. Mode Tanya Dulu mem-pause eksekusi dengan kartu Izinkan / Tolak.',
+      },
+      {
+        num: '05',
+        title: 'Git Worktree Terisolasi',
+        desc: 'Buat branch Git worktree terpisah per sesi dalam satu klik agar beberapa agent bisa bekerja paralel tanpa menimpa file.',
+      },
+      {
+        num: '06',
+        title: 'Terminal PTY Interaktif (xterm.js)',
+        desc: 'Terminal POSIX PTY asli di dalam Workbench, otomatis mengikuti folder workspace atau worktree aktif dengan dukungan warna ANSI.',
+      },
+    ],
+    quickEyebrow: 'LOKAL & PRIVAT',
+    quickTitle: 'Siap jalan dalam 30 detik.',
+    quickSub: 'Tersimpan di SQLite lokal. Kode sumber, login CLI, dan API key tidak pernah keluar dari komputermu.',
+    pills: ['SQLite Lokal', 'Pakai CLI & API Sendiri', 'Tanpa Telemetry'],
+    finalTitle: 'Siap satukan semua agent kamu?',
+    finalSub: 'Coba live workspace sekarang atau jalankan Switchboard langsung di mesin lokalmu.',
+    footerLeft: 'Switchboard — Workbench multi-agent lokal untuk developer.',
   },
 } as const;
 
 const AGENTS_SHOWCASE = [
-  { id: 'claude', name: 'Claude Code', kind: 'CLI', model: 'claude-sonnet-4-5', step: 'Read packages/server/src/auth.ts', log: 'Mapped 3 middleware guards and proposed token refresh plan.' },
-  { id: 'commandcode', name: 'Command Code', kind: 'CLI / ACP', model: 'Auto (Plan)', step: 'Edit packages/server/src/auth.ts (+24 -6)', log: 'Applied refresh rotation and updated unit tests via local subscription.' },
-  { id: 'codex', name: 'Codex', kind: 'CLI', model: 'gpt-5-codex', step: 'Run pnpm test auth.spec.ts', log: 'All 14 assertions passed in 0.84s on isolated worktree branch.' },
-  { id: 'openrouter', name: 'OpenRouter', kind: 'API · 466 models', model: 'claude-opus-4-1 · max', step: 'MCP:github_pr -> create_review', log: 'Verified diff cleanliness and attached security checklist.' },
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    kind: 'Local CLI',
+    model: 'claude-sonnet-4-5',
+    step: 'Read packages/server/src/auth.ts',
+    meta: '142 lines',
+    log: 'Mapped 3 middleware guards and drafted a token-rotation plan with zero breaking changes.',
+    diffFile: 'packages/server/src/auth.ts',
+  },
+  {
+    id: 'commandcode',
+    name: 'Command Code',
+    kind: 'CLI / ACP Plan',
+    model: 'Auto (Subscription)',
+    step: 'Edit packages/server/src/auth.ts',
+    meta: '+24 -6',
+    log: 'Applied refresh token rotation and updated unit tests directly using your local Command Code plan.',
+    diffFile: 'packages/server/src/auth.ts',
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    kind: 'Local CLI',
+    model: 'gpt-5-codex',
+    step: 'Run pnpm test auth.spec.ts',
+    meta: '14 passed · 0.8s',
+    log: 'Verified all auth rotation specs on isolated worktree branch agent/auth-refresh.',
+    diffFile: 'packages/server/src/auth.spec.ts',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    kind: 'API · 466 models',
+    model: 'claude-opus-4-1',
+    step: 'MCP:github -> review_diff',
+    meta: 'clean',
+    log: 'Completed security pass across the worktree diff and attached review notes to session Memory.',
+    diffFile: 'packages/server/src/auth.ts',
+  },
 ];
 
-const ALL_LOGOS = [
-  { logo: 'claude', label: 'Claude Code', meta: 'Local CLI' },
-  { logo: 'commandcode', label: 'Command Code', meta: 'CLI / ACP' },
-  { logo: 'codex', label: 'Codex', meta: 'Local CLI' },
-  { logo: 'gemini', label: 'Gemini CLI', meta: 'Local CLI' },
-  { logo: 'opencode', label: 'OpenCode', meta: 'Local CLI' },
-  { logo: 'ollama', label: 'Ollama', meta: 'Local API' },
-  { logo: 'openrouter', label: 'OpenRouter', meta: '466+ Models' },
+const LOGO_STRIP = [
+  { logo: 'claude', label: 'Claude Code' },
+  { logo: 'commandcode', label: 'Command Code' },
+  { logo: 'codex', label: 'Codex' },
+  { logo: 'gemini', label: 'Gemini CLI' },
+  { logo: 'opencode', label: 'OpenCode' },
+  { logo: 'ollama', label: 'Ollama' },
+  { logo: 'openrouter', label: 'OpenRouter' },
 ];
 
 const FEATURE_ICONS = [ArrowRightLeft, Plug, Sliders, ShieldCheck, GitBranch, Terminal];
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
   const [lang, setLang] = useState<Lang>('en');
-  const [activeAgentIdx, setActiveAgentIdx] = useState(1);
-  const [effort, setEffort] = useState<'low' | 'medium' | 'high' | 'max'>('high');
+  const [activeIdx, setActiveIdx] = useState(1);
+  const [effort, setEffort] = useState<Effort>('high');
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   const t = COPY[lang];
-  const currentAgent = AGENTS_SHOWCASE[activeAgentIdx];
-
+  const current = AGENTS_SHOWCASE[activeIdx];
   const quickstartCmd = 'git clone https://github.com/iffatazriel/switchboard && cd switchboard && pnpm install && pnpm dev';
 
   const handleCopy = async () => {
@@ -158,35 +264,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
       setCopiedCmd(true);
       setTimeout(() => setCopiedCmd(false), 1800);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
   return (
-    <div className="min-h-screen bg-black text-[#ECECEC] selection:bg-[#262626] selection:text-white">
-      {/* Sticky Navbar */}
-      <header className="sticky top-0 z-30 bg-black/85 backdrop-blur-md border-b border-[#161616]">
-        <div className="max-w-[1080px] mx-auto px-5 h-[58px] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-[7px] bg-[#0D0D0D] border border-[#242424] grid place-items-center">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+    <div className="min-h-screen bg-black text-[#ECECEC] selection:bg-[#262626] selection:text-white overflow-x-hidden">
+      {/* Subtle monochrome top light-catch */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[420px] z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 60% 45% at 50% -10%, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.015) 45%, transparent 75%)',
+        }}
+      />
+
+      {/* Sticky Minimal Navbar */}
+      <header className="sticky top-0 z-30 bg-black/80 backdrop-blur-md border-b border-[#141414]">
+        <div className="max-w-[1040px] mx-auto px-5 h-[56px] flex items-center justify-between gap-4">
+          <a href="#" className="flex items-center gap-2.5">
+            <span className="w-[26px] h-[26px] rounded-[7px] bg-[#0B0B0B] border border-[#242424] grid place-items-center">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
                 <rect x="2" y="2.5" width="5" height="5" rx="1.2" stroke="#ECECEC" strokeWidth="1.4" />
                 <rect x="9" y="8.5" width="5" height="5" rx="1.2" fill="#ECECEC" />
-                <path d="M7 5H11.5V8.5M4.5 7.5V11H9" stroke="#8E8E8E" strokeWidth="1.3" strokeLinecap="round" />
+                <path d="M7 5H11.5V8.5M4.5 7.5V11H9" stroke="#7A7A7A" strokeWidth="1.3" strokeLinecap="round" />
               </svg>
             </span>
-            <span className="text-[14.5px] font-semibold tracking-[-0.02em]">Switchboard</span>
-            <span className="hidden sm:inline-block font-mono text-[10.5px] text-[#8E8E8E] px-1.5 py-0.5 rounded bg-[#0D0D0D] border border-[#161616]">
-              v1.0
-            </span>
-          </div>
+            <span className="text-[14px] font-semibold tracking-[-0.02em]">Switchboard</span>
+          </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-[13px] text-[#8E8E8E]">
-            <a href="#agents" className="hover:text-[#ECECEC] transition-colors">
-              {t.navAgents}
+          <nav className="hidden md:flex items-center gap-7 text-[13px] text-[#7A7A7A]">
+            <a href="#workflow" className="hover:text-[#ECECEC] transition-colors">
+              {t.navWorkflow}
             </a>
-            <a href="#features" className="hover:text-[#ECECEC] transition-colors">
-              {t.navFeatures}
+            <a href="#capabilities" className="hover:text-[#ECECEC] transition-colors">
+              {t.navCapabilities}
             </a>
             <a href="#quickstart" className="hover:text-[#ECECEC] transition-colors">
               {t.navQuickstart}
@@ -194,14 +307,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
           </nav>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center bg-[#0D0D0D] border border-[#1F1F1F] rounded-[7px] p-0.5 font-mono text-[11px]">
+            <div className="flex items-center bg-[#0A0A0A] border border-[#1B1B1B] rounded-[7px] p-0.5 font-mono text-[11px]">
               {(['en', 'id'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => setLang(code)}
-                  className={`px-2 py-1 rounded-[5px] uppercase transition-colors ${
-                    lang === code ? 'bg-[#1F1F1F] text-[#ECECEC]' : 'text-[#666666] hover:text-[#CCCCCC]'
+                  className={`px-2 py-0.5 rounded-[5px] uppercase transition-colors ${
+                    lang === code ? 'bg-[#1D1D1D] text-[#ECECEC]' : 'text-[#666666] hover:text-[#CCCCCC]'
                   }`}
                 >
                   {code}
@@ -211,7 +324,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
             <button
               type="button"
               onClick={onLaunchApp}
-              className="h-[34px] px-3.5 rounded-[7px] bg-[#EDEDED] text-black text-[12.5px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              className="h-[32px] px-3.5 rounded-[7px] bg-[#EDEDED] text-black text-[12.5px] font-semibold inline-flex items-center gap-1.5 hover:bg-white transition-colors"
             >
               <span>{t.launch}</span>
               <ArrowRight size={13} />
@@ -220,29 +333,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="max-w-[1080px] mx-auto px-5 pt-16 sm:pt-24 pb-16">
-        <div className="max-w-[740px]">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-[#1F1F1F] font-mono text-[11px] text-[#8E8E8E] mb-6">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ECECEC]" />
-            <span>{t.eyebrow}</span>
+      <main className="relative z-10">
+        {/* Centered Editorial Hero */}
+        <section className="max-w-[1040px] mx-auto px-5 pt-20 sm:pt-28 pb-16 text-center">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] border border-[#1C1C1C] font-mono text-[11px] text-[#8E8E8E]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#EDEDED]" />
+            <span>{t.badge}</span>
           </div>
 
-          <h1 className="text-[38px] sm:text-[56px] font-semibold tracking-[-0.035em] leading-[1.06] text-[#F5F5F5]">
-            {t.heroTitle1}
+          <h1 className="mt-7 text-[42px] sm:text-[64px] font-semibold tracking-[-0.04em] leading-[1.03] text-[#F5F5F5]">
+            {t.heroLine1}
             <br />
-            <span className="text-[#8E8E8E]">{t.heroTitle2}</span>
+            <span className="text-[#787878]">{t.heroLine2}</span>
           </h1>
 
-          <p className="mt-5 text-[15.5px] sm:text-[17px] leading-[1.65] text-[#8E8E8E] max-w-[630px]">
+          <p className="mt-6 mx-auto max-w-[600px] text-[15.5px] sm:text-[17px] leading-[1.65] text-[#8E8E8E]">
             {t.heroSub}
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={onLaunchApp}
-              className="h-[42px] px-5 rounded-[9px] bg-[#EDEDED] text-black text-[13.5px] font-semibold inline-flex items-center gap-2 hover:opacity-90 transition-opacity"
+              className="h-[42px] px-5 rounded-[9px] bg-[#EDEDED] text-black text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-white transition-colors"
             >
               <span>{t.ctaPrimary}</span>
               <ArrowRight size={15} />
@@ -250,114 +363,137 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
             <button
               type="button"
               onClick={handleCopy}
-              className="h-[42px] px-4 rounded-[9px] bg-[#0D0D0D] border border-[#1F1F1F] hover:border-[#2C2C2C] text-[13px] font-mono text-[#CCCCCC] inline-flex items-center gap-2 transition-colors"
+              className="h-[42px] px-4 rounded-[9px] bg-[#0A0A0A] border border-[#1E1E1E] hover:border-[#2E2E2E] text-[13px] font-mono text-[#CCCCCC] inline-flex items-center gap-2 transition-colors"
             >
-              {copiedCmd ? <Check size={14} /> : <Copy size={14} className="text-[#8E8E8E]" />}
+              {copiedCmd ? <Check size={14} /> : <Copy size={14} className="text-[#7A7A7A]" />}
               <span>{copiedCmd ? t.copied : t.ctaCopy}</span>
             </button>
           </div>
-        </div>
 
-        {/* Interactive Product Preview Frame */}
-        <div className="mt-14 rounded-[14px] border border-[#1C1C1C] bg-[#060606] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
-          {/* Window Bar */}
-          <div className="h-[44px] px-4 border-b border-[#161616] flex items-center justify-between gap-3 bg-[#090909]">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#222222]" />
-              <span className="w-2.5 h-2.5 rounded-full bg-[#222222]" />
-              <span className="w-2.5 h-2.5 rounded-full bg-[#222222]" />
-              <span className="ml-2 font-mono text-[11.5px] text-[#8E8E8E]">{t.previewLabel}</span>
+          {/* Clean Borderless Logo Bar */}
+          <div className="mt-14 pt-8 border-t border-[#141414]">
+            <div className="font-mono text-[10.5px] tracking-[0.12em] text-[#555555] uppercase mb-5">
+              {t.worksWith}
             </div>
-            <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-[#666666]">
-              <GitBranch size={11} />
-              <span>agent/auth-refresh</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#141414] border border-[#222222] text-[#CCCCCC]">WT</span>
-            </div>
-          </div>
-
-          {/* Interactive Agent Switcher Bar */}
-          <div className="px-4 py-3 border-b border-[#161616] flex flex-wrap items-center justify-between gap-3 bg-black">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {AGENTS_SHOWCASE.map((ag, idx) => (
-                <button
-                  key={ag.id}
-                  type="button"
-                  onClick={() => setActiveAgentIdx(idx)}
-                  className={`h-[32px] px-2.5 rounded-[7px] border text-[12px] inline-flex items-center gap-2 transition-colors ${
-                    activeAgentIdx === idx
-                      ? 'bg-[#141414] border-[#2E2E2E] text-[#ECECEC]'
-                      : 'bg-[#080808] border-[#161616] text-[#8E8E8E] hover:text-[#ECECEC]'
-                  }`}
-                >
-                  <AgentLogo logo={ag.id} size={14} />
-                  <span className="font-medium">{ag.name}</span>
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#666666]">
-              <span>effort:</span>
-              {(['low', 'medium', 'high', 'max'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setEffort(lvl)}
-                  className={`px-2 py-0.5 rounded border capitalize transition-colors ${
-                    effort === lvl
-                      ? 'bg-[#141414] border-[#2C2C2C] text-[#ECECEC]'
-                      : 'border-transparent text-[#666666] hover:text-[#AAAAAA]'
-                  }`}
-                >
-                  {lvl}
-                </button>
+            <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-3.5">
+              {LOGO_STRIP.map((item) => (
+                <div key={item.logo} className="inline-flex items-center gap-2 text-[13px] text-[#9A9A9A]">
+                  <AgentLogo logo={item.logo} size={17} />
+                  <span>{item.label}</span>
+                </div>
               ))}
             </div>
           </div>
 
-          {/* Split Stage: Timeline + Workbench */}
-          <div className="grid grid-cols-1 lg:grid-cols-12">
-            {/* Timeline Side */}
-            <div className="lg:col-span-7 p-5 sm:p-6 bg-black flex flex-col gap-4 border-b lg:border-b-0 lg:border-r border-[#161616]">
-              <div className="self-end max-w-[85%] rounded-[12px] bg-[#0D0D0D] border border-[#1F1F1F] px-3.5 py-2.5 text-[13px] text-[#ECECEC]">
-                Refactor JWT refresh rotation in <span className="font-mono text-[#CCCCCC]">@packages/server/src/auth.ts</span> and run tests on a separate worktree.
+          {/* Interactive Workspace Showcase Frame */}
+          <div className="mt-14 text-left rounded-[16px] border border-[#1C1C1C] bg-[#050505] overflow-hidden shadow-[0_32px_100px_rgba(0,0,0,0.95)] ring-1 ring-white/[0.04]">
+            {/* Top Chrome */}
+            <div className="h-[44px] px-4 border-b border-[#141414] flex items-center justify-between gap-3 bg-[#080808]">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#1E1E1E]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#1E1E1E]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#1E1E1E]" />
+                <span className="ml-2 font-mono text-[11.5px] text-[#7A7A7A]">switchboard / auth-refresh</span>
               </div>
-
-              <div className="flex items-center gap-2 text-[11.5px] text-[#666666] font-mono">
-                <span className="h-px flex-1 bg-[#161616]" />
-                <span>handoff → {currentAgent.name} ({currentAgent.model} · {effort})</span>
-                <span className="h-px flex-1 bg-[#161616]" />
-              </div>
-
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center gap-2">
-                  <AgentLogo logo={currentAgent.id} size={16} />
-                  <span className="text-[13px] font-semibold text-[#ECECEC]">{currentAgent.name}</span>
-                  <span className="font-mono text-[11px] text-[#666666]">{currentAgent.kind}</span>
-                </div>
-                <div className="px-3 py-2 rounded-[8px] bg-[#080808] border border-[#161616] font-mono text-[11.5px] text-[#CCCCCC] flex items-center justify-between gap-2">
-                  <span className="truncate">{currentAgent.step}</span>
-                  <span className="text-[#666666] shrink-0">ok</span>
-                </div>
-                <p className="text-[13.5px] leading-relaxed text-[#CCCCCC]">{currentAgent.log}</p>
-              </div>
-
-              <div className="mt-1 pt-3 border-t border-[#141414] flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#666666]">
-                <span className="px-2 py-0.5 rounded bg-[#0D0D0D] border border-[#1A1A1A] text-[#AAAAAA]">/review-pr</span>
-                <span className="px-2 py-0.5 rounded bg-[#0D0D0D] border border-[#1A1A1A] text-[#AAAAAA]">MCP: 2 active</span>
-                <span className="px-2 py-0.5 rounded bg-[#0D0D0D] border border-[#1A1A1A] text-[#AAAAAA]">Memory: 3 rules</span>
-                <span className="ml-auto text-[#555555]">{t.previewHint}</span>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#7A7A7A]">
+                <GitBranch size={11} />
+                <span className="hidden sm:inline">agent/auth-refresh</span>
+                <span className="px-1.5 py-0.5 rounded bg-[#141414] border border-[#222222] text-[#D4D4D4]">WT</span>
               </div>
             </div>
 
-            {/* Workbench Side */}
-            <div className="lg:col-span-5 p-5 bg-[#060606] flex flex-col gap-3">
-              <div className="flex items-center gap-3 font-mono text-[11.5px] border-b border-[#161616] pb-2.5">
-                <span className="text-[#ECECEC] font-medium">Changes (1)</span>
-                <span className="text-[#666666]">Terminal (PTY)</span>
-                <span className="text-[#666666]">Files</span>
-                <span className="text-[#666666]">Plan</span>
+            {/* Interactive Controls Row */}
+            <div className="px-4 py-2.5 border-b border-[#141414] flex flex-wrap items-center justify-between gap-3 bg-black">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {AGENTS_SHOWCASE.map((ag, idx) => (
+                  <button
+                    key={ag.id}
+                    type="button"
+                    onClick={() => setActiveIdx(idx)}
+                    className={`h-[30px] px-2.5 rounded-[7px] border text-[12px] inline-flex items-center gap-2 transition-all ${
+                      activeIdx === idx
+                        ? 'bg-[#141414] border-[#2C2C2C] text-[#F0F0F0]'
+                        : 'bg-transparent border-transparent text-[#7A7A7A] hover:text-[#CCCCCC] hover:bg-[#0B0B0B]'
+                    }`}
+                  >
+                    <AgentLogo logo={ag.id} size={14} />
+                    <span className="font-medium">{ag.name}</span>
+                  </button>
+                ))}
               </div>
-              <pre className="p-3 rounded-[8px] bg-black border border-[#161616] font-mono text-[11px] leading-[1.65] overflow-x-auto text-[#8E8E8E]">
-{`@@ -42,6 +42,10 @@ export async function rotateToken(id) {
+
+              <div className="flex items-center gap-1 font-mono text-[11px]">
+                <span className="text-[#555555] mr-1">effort</span>
+                {(['low', 'medium', 'high', 'max'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setEffort(lvl)}
+                    className={`px-2 py-0.5 rounded-[5px] capitalize transition-colors ${
+                      effort === lvl ? 'bg-[#171717] text-[#ECECEC] border border-[#2A2A2A]' : 'text-[#666666] hover:text-[#AAAAAA]'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Split Workspace Interior */}
+            <div className="grid grid-cols-1 lg:grid-cols-12">
+              {/* Timeline Pane */}
+              <div className="lg:col-span-7 p-5 sm:p-6 bg-black flex flex-col gap-4 border-b lg:border-b-0 lg:border-r border-[#141414]">
+                <div className="self-end max-w-[88%] rounded-[12px] bg-[#0C0C0C] border border-[#1C1C1C] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#E5E5E5]">
+                  Refactor JWT refresh rotation in <span className="font-mono text-[#BDBDBD]">@packages/server/src/auth.ts</span> and verify on an isolated worktree.
+                </div>
+
+                <div className="flex items-center gap-2.5 font-mono text-[11px] text-[#555555]">
+                  <span className="h-px flex-1 bg-[#141414]" />
+                  <span>
+                    {current.name} · {current.model} · {effort}
+                  </span>
+                  <span className="h-px flex-1 bg-[#141414]" />
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <AgentLogo logo={current.id} size={16} />
+                    <span className="text-[13px] font-semibold text-[#ECECEC]">{current.name}</span>
+                    <span className="font-mono text-[11px] text-[#666666]">{current.kind}</span>
+                  </div>
+
+                  <div className="px-3 py-2 rounded-[8px] bg-[#080808] border border-[#161616] font-mono text-[11.5px] flex items-center justify-between gap-3">
+                    <span className="text-[#CCCCCC] truncate">{current.step}</span>
+                    <span className="text-[#666666] shrink-0">{current.meta}</span>
+                  </div>
+
+                  <p className="text-[13.5px] leading-relaxed text-[#B8B8B8]">{current.log}</p>
+                </div>
+
+                <div className="mt-auto pt-3 border-t border-[#121212] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#555555]">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-[#0A0A0A] border border-[#181818] text-[#9A9A9A]">/review-pr</span>
+                    <span className="px-2 py-0.5 rounded bg-[#0A0A0A] border border-[#181818] text-[#9A9A9A]">MCP: 2</span>
+                    <span className="px-2 py-0.5 rounded bg-[#0A0A0A] border border-[#181818] text-[#9A9A9A]">Memory: 3</span>
+                  </div>
+                  <span>{t.previewHint}</span>
+                </div>
+              </div>
+
+              {/* Workbench Pane */}
+              <div className="lg:col-span-5 p-5 sm:p-6 bg-[#060606] flex flex-col gap-3.5">
+                <div className="flex items-center justify-between border-b border-[#141414] pb-2.5">
+                  <div className="flex items-center gap-3.5 font-mono text-[11.5px]">
+                    <span className="text-[#ECECEC] font-medium">Changes</span>
+                    <span className="text-[#555555]">Terminal</span>
+                    <span className="text-[#555555]">Files</span>
+                    <span className="text-[#555555]">Plan</span>
+                  </div>
+                  <span className="font-mono text-[11px] text-[#555555] truncate max-w-[140px]">{current.diffFile}</span>
+                </div>
+
+                <pre className="p-3.5 rounded-[9px] bg-black border border-[#151515] font-mono text-[11px] leading-[1.7] overflow-x-auto text-[#7A7A7A]">
+{`@@ -42,5 +42,9 @@ export async function rotateToken(id) {
 -  const token = signJwt(id);
 -  return { token };
 +  const prev = await db.revokeToken(id);
@@ -365,108 +501,128 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
 +  await db.storeRefreshToken(id, token);
 +  return { token, rotated: true };
  }`}
-              </pre>
-              <div className="p-3 rounded-[8px] bg-[#0D0D0D] border border-[#242424] flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-[#ECECEC]">Approval · run_shell</div>
-                  <div className="font-mono text-[11px] text-[#8E8E8E] truncate">pnpm test auth.spec.ts</div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-2 py-1 rounded-[5px] bg-black border border-[#1F1F1F] text-[11px] text-[#8E8E8E]">Reject</span>
-                  <span className="px-2.5 py-1 rounded-[5px] bg-[#EDEDED] text-black text-[11px] font-semibold">Approve</span>
+                </pre>
+
+                <div className="p-3 rounded-[9px] bg-[#0B0B0B] border border-[#1E1E1E] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-medium text-[#ECECEC]">Approval · run_shell</div>
+                    <div className="font-mono text-[11px] text-[#7A7A7A] truncate">pnpm test auth.spec.ts</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-1 rounded-[5px] bg-black border border-[#1D1D1D] text-[11px] text-[#8E8E8E]">
+                      Reject
+                    </span>
+                    <span className="px-2.5 py-1 rounded-[5px] bg-[#EDEDED] text-black text-[11px] font-semibold">
+                      Approve
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Supported Agents Strip */}
-      <section id="agents" className="border-y border-[#141414] bg-[#050505]">
-        <div className="max-w-[1080px] mx-auto px-5 py-14">
-          <div className="max-w-[600px]">
-            <h2 className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.025em]">{t.agentsHeading}</h2>
-            <p className="mt-2 text-[14px] text-[#8E8E8E] leading-relaxed">{t.agentsSub}</p>
-          </div>
-          <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-            {ALL_LOGOS.map((item) => (
-              <div
-                key={item.logo}
-                className="p-3.5 rounded-[10px] bg-black border border-[#161616] flex flex-col gap-2.5"
-              >
-                <AgentLogo logo={item.logo} size={20} />
-                <div>
-                  <div className="text-[13px] font-medium text-[#ECECEC]">{item.label}</div>
-                  <div className="font-mono text-[11px] text-[#666666]">{item.meta}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Features Grid */}
-      <section id="features" className="max-w-[1080px] mx-auto px-5 py-20">
-        <div className="flex items-center gap-2 font-mono text-[11px] text-[#8E8E8E] mb-3">
-          <Sparkles size={12} />
-          <span>ARCHITECTURE</span>
-        </div>
-        <h2 className="text-[26px] sm:text-[32px] font-semibold tracking-[-0.03em] max-w-[560px]">
-          {t.featuresHeading}
-        </h2>
-
-        <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {t.features.map((feat, i) => {
-            const Icon = FEATURE_ICONS[i] || Layers;
-            return (
-              <div
-                key={feat.title}
-                className="p-5 rounded-[12px] bg-[#060606] border border-[#161616] hover:border-[#262626] transition-colors flex flex-col gap-3"
-              >
-                <div className="w-8 h-8 rounded-[7px] bg-[#0D0D0D] border border-[#1F1F1F] grid place-items-center text-[#CCCCCC]">
-                  <Icon size={15} />
-                </div>
-                <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-[#ECECEC]">{feat.title}</h3>
-                <p className="text-[13.5px] leading-relaxed text-[#8E8E8E]">{feat.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Quickstart */}
-      <section id="quickstart" className="border-t border-[#141414] bg-[#050505]">
-        <div className="max-w-[1080px] mx-auto px-5 py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-5">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#8E8E8E] mb-3">
-              <Cpu size={12} />
-              <span>LOCAL DAEMON + SQLITE</span>
+        {/* 3-Step Handoff Workflow */}
+        <section id="workflow" className="border-t border-[#141414]">
+          <div className="max-w-[1040px] mx-auto px-5 py-24">
+            <div className="max-w-[580px]">
+              <div className="font-mono text-[11px] tracking-[0.12em] text-[#666666] uppercase">{t.flowEyebrow}</div>
+              <h2 className="mt-3 text-[28px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.12]">
+                {t.flowTitle}
+              </h2>
+              <p className="mt-3.5 text-[15px] leading-relaxed text-[#8E8E8E]">{t.flowSub}</p>
             </div>
-            <h2 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em]">{t.quickHeading}</h2>
-            <p className="mt-3 text-[14px] leading-relaxed text-[#8E8E8E]">{t.quickSub}</p>
-            <button
-              type="button"
-              onClick={onLaunchApp}
-              className="mt-6 h-[38px] px-4 rounded-[8px] bg-[#EDEDED] text-black text-[13px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
-            >
-              <span>{t.ctaPrimary}</span>
-              <ArrowRight size={14} />
-            </button>
-          </div>
 
-          <div className="lg:col-span-7 rounded-[12px] bg-black border border-[#1C1C1C] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[#161616] flex items-center justify-between font-mono text-[11px] text-[#666666]">
-              <span>terminal</span>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 text-[#CCCCCC] hover:text-white"
-              >
-                {copiedCmd ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedCmd ? t.copied : t.ctaCopy}</span>
-              </button>
+            <div className="mt-12 grid grid-cols-1 md:grid-cols-3 border-t border-l border-[#161616]">
+              {t.flowSteps.map((step) => (
+                <div
+                  key={step.num}
+                  className="p-6 sm:p-7 border-r border-b border-[#161616] bg-black flex flex-col gap-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] text-[#555555]">{step.num}</span>
+                    <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-[#0B0B0B] border border-[#1A1A1A] text-[11.5px] text-[#CCCCCC]">
+                      <AgentLogo logo={step.logo} size={13} />
+                      <span>{step.agent}</span>
+                    </div>
+                  </div>
+                  <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-[#ECECEC]">{step.stage}</h3>
+                  <p className="text-[13.5px] leading-relaxed text-[#8E8E8E]">{step.detail}</p>
+                </div>
+              ))}
             </div>
-            <pre className="p-4 font-mono text-[12.5px] leading-[1.8] text-[#CCCCCC] overflow-x-auto">
+          </div>
+        </section>
+
+        {/* Architectural Hairline Capabilities Grid */}
+        <section id="capabilities" className="border-t border-[#141414] bg-[#040404]">
+          <div className="max-w-[1040px] mx-auto px-5 py-24">
+            <div className="max-w-[540px]">
+              <div className="font-mono text-[11px] tracking-[0.12em] text-[#666666] uppercase">{t.capEyebrow}</div>
+              <h2 className="mt-3 text-[28px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.12]">
+                {t.capTitle}
+              </h2>
+              <p className="mt-3 text-[15px] leading-relaxed text-[#8E8E8E]">{t.capSub}</p>
+            </div>
+
+            <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-[#161616]">
+              {t.features.map((feat, i) => {
+                const Icon = FEATURE_ICONS[i];
+                return (
+                  <div
+                    key={feat.num}
+                    className="p-6 sm:p-7 border-r border-b border-[#161616] bg-black/70 hover:bg-[#080808] transition-colors flex flex-col gap-3.5"
+                  >
+                    <div className="flex items-center justify-between text-[#666666]">
+                      <Icon size={16} className="text-[#CCCCCC]" />
+                      <span className="font-mono text-[11px]">{feat.num}</span>
+                    </div>
+                    <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-[#ECECEC]">{feat.title}</h3>
+                    <p className="text-[13.5px] leading-relaxed text-[#8E8E8E]">{feat.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Local-First Quickstart */}
+        <section id="quickstart" className="border-t border-[#141414]">
+          <div className="max-w-[1040px] mx-auto px-5 py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-5">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em] text-[#666666] uppercase">
+                <Lock size={11} />
+                <span>{t.quickEyebrow}</span>
+              </div>
+              <h2 className="mt-3 text-[28px] sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.12]">
+                {t.quickTitle}
+              </h2>
+              <p className="mt-3.5 text-[14.5px] leading-relaxed text-[#8E8E8E]">{t.quickSub}</p>
+              <div className="mt-6 flex flex-wrap gap-2">
+                {t.pills.map((pill) => (
+                  <span
+                    key={pill}
+                    className="px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-[#1B1B1B] font-mono text-[11px] text-[#9A9A9A]"
+                  >
+                    {pill}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 rounded-[12px] bg-[#050505] border border-[#1A1A1A] overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-[#141414] flex items-center justify-between font-mono text-[11px] text-[#666666]">
+                <span>bash</span>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex items-center gap-1.5 text-[#CCCCCC] hover:text-white transition-colors"
+                >
+                  {copiedCmd ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedCmd ? t.copied : t.ctaCopy}</span>
+                </button>
+              </div>
+              <pre className="p-5 font-mono text-[12.5px] leading-[1.85] text-[#D4D4D4] overflow-x-auto">
 {`$ git clone https://github.com/iffatazriel/switchboard
 $ cd switchboard
 $ pnpm install
@@ -474,21 +630,40 @@ $ pnpm dev
 
 [switchboard:server] listening on http://127.0.0.1:4310
 [switchboard:web]    ready on     http://localhost:5173`}
-            </pre>
+              </pre>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* Quiet Final CTA */}
+        <section className="border-t border-[#141414] bg-[#040404]">
+          <div className="max-w-[1040px] mx-auto px-5 py-20 text-center">
+            <h2 className="text-[28px] sm:text-[38px] font-semibold tracking-[-0.035em]">{t.finalTitle}</h2>
+            <p className="mt-3 text-[15px] text-[#8E8E8E] max-w-[460px] mx-auto">{t.finalSub}</p>
+            <div className="mt-7">
+              <button
+                type="button"
+                onClick={onLaunchApp}
+                className="h-[42px] px-6 rounded-[9px] bg-[#EDEDED] text-black text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-white transition-colors"
+              >
+                <span>{t.ctaPrimary}</span>
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
 
       {/* Footer */}
       <footer className="border-t border-[#141414] bg-black">
-        <div className="max-w-[1080px] mx-auto px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12.5px] text-[#666666]">
-          <span>{t.footerTag}</span>
+        <div className="max-w-[1040px] mx-auto px-5 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12.5px] text-[#666666]">
+          <span>{t.footerLeft}</span>
           <button
             type="button"
             onClick={onLaunchApp}
-            className="text-[#ECECEC] hover:underline inline-flex items-center gap-1"
+            className="text-[#CCCCCC] hover:text-white inline-flex items-center gap-1 transition-colors"
           >
-            <span>{t.launch}</span>
+            <span>{t.ctaPrimary}</span>
             <ArrowRight size={12} />
           </button>
         </div>

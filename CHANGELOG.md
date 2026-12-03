@@ -2,6 +2,18 @@
 
 All notable changes to Switchboard. Also shown at [useswitchboard.vercel.app/changelog](https://useswitchboard.vercel.app/changelog).
 
+## 0.1.3 — 2026-12-04
+
+Real terminal and interactive agents.
+
+### Added
+- Real terminal on every OS: native PTY via `node-pty` (ConPTY on Windows), with colors, arrow keys, history, autocomplete, and resize.
+- Run Claude Code, Codex, Gemini CLI, Command Code, or OpenCode interactively inside the Workbench terminal, in the session's worktree.
+- Multiple terminal tabs per session. Terminals keep running when you switch tabs, sessions, or reload the page.
+
+### Changed
+- Windows terminal defaults to PowerShell (or the shell set in Settings).
+
 ## 0.1.2 — 2026-12-04
 
 ### Fixed

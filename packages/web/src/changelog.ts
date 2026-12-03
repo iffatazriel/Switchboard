@@ -13,6 +13,27 @@ export interface ChangelogRelease {
 // Keep in sync with CHANGELOG.md
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '0.1.3',
+    date: '2026-12-04',
+    summary: 'Real terminal and interactive agents.',
+    groups: [
+      {
+        title: 'Added',
+        items: [
+          'Real terminal on every OS: native PTY via `node-pty` (ConPTY on Windows), with colors, arrow keys, history, autocomplete, and resize.',
+          "Run Claude Code, Codex, Gemini CLI, Command Code, or OpenCode interactively inside the Workbench terminal, in the session's worktree.",
+          'Multiple terminal tabs per session. Terminals keep running when you switch tabs, sessions, or reload the page.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'Windows terminal defaults to PowerShell (or the shell set in Settings).',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.1.2',
     date: '2026-12-04',
     summary: 'More Windows fixes.',

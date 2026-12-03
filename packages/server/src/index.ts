@@ -81,11 +81,11 @@ import {
   startDeviceFlow,
   useGhCli,
 } from './github.js';
-import { detectAllAgents } from './adapters/detector.js';
+import { detectAgent, detectAllAgents } from './adapters/detector.js';
 import { fetchAvailableModels } from './adapters/models.js';
 import { resolveApproval, runAgent, stopSessionRun, type StreamEvent } from './adapters/runner.js';
 import { listMcpTools } from './mcp/client.js';
-import { attachPtyToWebSocket } from './pty.js';
+import { attachPtyToWebSocket, killTerminal, ptyBackend } from './pty.js';
 import type { ImageAttachment } from './types.js';
 import { bearerFrom, isAllowedHost, isAllowedOrigin, isUpgradeAuthorized, tokensMatch, AUTH_TOKEN } from './security.js';
 
@@ -719,6 +719,9 @@ app.get('/api/git/file', (c) => {
   return c.json(readWorkspaceFile(cwd, filePath));
 });
 
+app.get('/api/terminals/backend', async (c) => c.json({ backend: await ptyBackend(), platform: process.platform }));
+app.delete('/api/terminals/:id', (c) => c.json({ ok: killTerminal(c.req.param('id')) }));
+
 // Local Terminal Command Execution (scoped to workspace/worktree cwd)
 app.post('/api/terminal/exec', async (c) => {
   const body = await c.req.json<{ workspaceId?: string; sessionId?: string; command: string }>();
@@ -806,7 +809,36 @@ wssPty.on('connection', (ws, req) => {
   const workspaceId = url.searchParams.get('workspaceId') || undefined;
   const sessionId = url.searchParams.get('sessionId') || undefined;
   const cwd = resolveWorkingDir(workspaceId, sessionId) || process.cwd();
-  attachPtyToWebSocket(ws, cwd);
+  const agentId = url.searchParams.get('agentId') || '';
+  const rawId = url.searchParams.get('termId') || `${sessionId || workspaceId || 'default'}:shell`;
+  const termId = rawId.replace(/[^A-Za-z0-9_:.-]/g, '').slice(0, 120);
+  const cols = Number(url.searchParams.get('cols')) || undefined;
+  const rows = Number(url.searchParams.get('rows')) || undefined;
+
+  if (!agentId) {
+    attachPtyToWebSocket(ws, { termId, cwd, cols, rows });
+    return;
+  }
+  const agent = getAgent(agentId);
+  if (!agent || agent.kind === 'api') {
+    ws.send(`\r\n[pty] Agent ${agentId} bukan agent CLI.\r\n`);
+    ws.close();
+    return;
+  }
+  void detectAgent(agent).then((det) => {
+    if (!det.installed || !det.resolvedPath) {
+      ws.send(`\r\n[pty] ${agent.name} belum terpasang (\`${agent.command}\` tidak ditemukan di PATH).\r\n`);
+      ws.close();
+      return;
+    }
+    attachPtyToWebSocket(ws, {
+      termId,
+      cwd,
+      cols,
+      rows,
+      command: { file: det.resolvedPath, args: [], env: agent.env },
+    });
+  });
 });
 
 server.on('upgrade', (request, socket, head) => {

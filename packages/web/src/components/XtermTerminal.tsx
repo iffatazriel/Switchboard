@@ -1,21 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { RefreshCw, Trash2 } from 'lucide-react';
 import { wsUrl } from '../api';
 
+export type TermStatus = 'connecting' | 'connected' | 'exited' | 'closed';
+
 interface XtermTerminalProps {
+  termId: string;
   workspaceId?: string;
   sessionId: string | null;
+  agentId?: string;
+  active: boolean;
+  connectKey: number;
+  onStatus?: (status: TermStatus) => void;
 }
 
-export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessionId }) => {
+export const XtermTerminal: React.FC<XtermTerminalProps> = ({
+  termId,
+  workspaceId,
+  sessionId,
+  agentId,
+  active,
+  connectKey,
+  onStatus,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting');
-  const [reconnectKey, setReconnectKey] = useState(0);
+  const fitRef = useRef<(() => void) | null>(null);
+  const statusRef = useRef(onStatus);
+  statusRef.current = onStatus;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -25,13 +39,15 @@ export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessi
       cursorBlink: true,
       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
       fontSize: 12.5,
-      lineHeight: 1.4,
+      lineHeight: 1.35,
+      scrollback: 5000,
+      allowProposedApi: true,
       theme: {
         background: '#000000',
         foreground: '#E5E5E5',
         cursor: '#EDEDED',
         cursorAccent: '#000000',
-        selectionBackground: '#262626',
+        selectionBackground: '#2A2A2A',
         black: '#0A0A0A',
         brightBlack: '#555555',
         white: '#DCDCDC',
@@ -42,39 +58,48 @@ export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessi
     term.loadAddon(fit);
     term.open(el);
     termRef.current = term;
+    try {
+      fit.fit();
+    } catch {
+      // container not laid out yet
+    }
+
+    const qs = new URLSearchParams({ termId, cols: String(term.cols || 100), rows: String(term.rows || 30) });
+    if (workspaceId) qs.set('workspaceId', workspaceId);
+    if (sessionId) qs.set('sessionId', sessionId);
+    if (agentId) qs.set('agentId', agentId);
+    const ws = new WebSocket(wsUrl(`/ws/pty?${qs.toString()}`));
+    statusRef.current?.('connecting');
 
     const fitAndResize = () => {
+      if (!el.offsetWidth || !el.offsetHeight) return;
       try {
         fit.fit();
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
         }
       } catch {
         // ignore resize errors while unmounted
       }
     };
-
-    const qs = new URLSearchParams();
-    if (workspaceId) qs.set('workspaceId', workspaceId);
-    if (sessionId) qs.set('sessionId', sessionId);
-    const ws = new WebSocket(wsUrl(`/ws/pty?${qs.toString()}`));
-    wsRef.current = ws;
-    setStatus('connecting');
+    fitRef.current = fitAndResize;
 
     ws.onopen = () => {
-      setStatus('connected');
-      setTimeout(fitAndResize, 50);
+      statusRef.current?.('connected');
+      setTimeout(fitAndResize, 30);
     };
     ws.onmessage = (ev) => {
-      if (typeof ev.data === 'string') term.write(ev.data);
+      if (typeof ev.data !== 'string') return;
+      if (ev.data.startsWith('{"type":"exit"')) {
+        statusRef.current?.('exited');
+        return;
+      }
+      term.write(ev.data);
     };
-    ws.onclose = () => setStatus('closed');
-    ws.onerror = () => setStatus('closed');
+    ws.onclose = () => statusRef.current?.('closed');
 
     const dataDisp = term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data }));
-      }
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', data }));
     });
 
     const ro = new ResizeObserver(() => fitAndResize());
@@ -83,6 +108,8 @@ export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessi
     return () => {
       ro.disconnect();
       dataDisp.dispose();
+      ws.onclose = null;
+      ws.onmessage = null;
       try {
         ws.close();
       } catch {
@@ -90,41 +117,24 @@ export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessi
       }
       term.dispose();
       termRef.current = null;
-      wsRef.current = null;
+      fitRef.current = null;
     };
-  }, [workspaceId, sessionId, reconnectKey]);
+  }, [termId, workspaceId, sessionId, agentId, connectKey]);
+
+  useEffect(() => {
+    if (!active) return;
+    const id = requestAnimationFrame(() => {
+      fitRef.current?.();
+      termRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [active]);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-black">
-      <div className="px-3 py-1.5 border-b border-[#161616] flex items-center justify-between text-[11px] font-mono text-[#8E8E8E]">
-        <span>
-          PTY ·{' '}
-          {status === 'connected'
-            ? 'terhubung (interaktif)'
-            : status === 'connecting'
-              ? 'menghubungkan...'
-              : 'terputus'}
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => termRef.current?.clear()}
-            title="Bersihkan layar terminal"
-            className="p-1 rounded hover:bg-[#141414] hover:text-[#ECECEC]"
-          >
-            <Trash2 size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setReconnectKey((k) => k + 1)}
-            title="Restart shell PTY"
-            className="p-1 rounded hover:bg-[#141414] hover:text-[#ECECEC]"
-          >
-            <RefreshCw size={12} />
-          </button>
-        </div>
-      </div>
-      <div ref={containerRef} className="flex-1 min-h-0 p-2 overflow-hidden bg-black" />
-    </div>
+    <div
+      ref={containerRef}
+      className="absolute inset-0 p-2 overflow-hidden bg-black"
+      style={{ visibility: active ? 'visible' : 'hidden' }}
+    />
   );
 };

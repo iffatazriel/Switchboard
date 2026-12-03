@@ -14,7 +14,12 @@ async function resolveBinary(cmd: string): Promise<string | null> {
         ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe')
         : 'which';
     const { stdout } = await execFileAsync(whichCmd, [cmd.trim()], { timeout: 2500 });
-    const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (process.platform === 'win32') {
+      // Skip Windows built-ins (e.g. Command Code's `cmd` would match System32\cmd.exe)
+      const sysRoot = (process.env.SystemRoot || 'C:\\Windows').toLowerCase();
+      lines = lines.filter((l) => !l.toLowerCase().startsWith(sysRoot));
+    }
     // `where` also lists extensionless shell shims on Windows, which cannot be spawned
     const first =
       process.platform === 'win32' ? lines.find((l) => /\.(exe|cmd|bat|com)$/i.test(l)) || lines[0] : lines[0];

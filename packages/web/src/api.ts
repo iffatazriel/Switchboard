@@ -81,6 +81,8 @@ export const api = {
 
   // Agents
   listAgents: () => req<AgentConfig[]>('/api/agents'),
+  killTerminal: (termId: string) =>
+    req<{ ok: boolean }>(`/api/terminals/${encodeURIComponent(termId)}`, { method: 'DELETE' }),
   saveAgent: (agent: Partial<AgentConfig> & { name: string; kind: AgentConfig['kind'] }) =>
     req<AgentConfig>('/api/agents', { method: 'POST', body: JSON.stringify(agent) }),
   deleteAgent: (id: string) => req<{ ok: boolean }>(`/api/agents/${id}`, { method: 'DELETE' }),

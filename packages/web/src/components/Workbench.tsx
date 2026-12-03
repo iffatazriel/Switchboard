@@ -3,7 +3,7 @@ import { PanelRightClose, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import type { PlanItem, Workspace } from '../types';
 import { GithubPrPanel } from './GithubPrPanel';
-import { XtermTerminal } from './XtermTerminal';
+import { TerminalPanel } from './TerminalPanel';
 
 interface WorkbenchProps {
   open: boolean;
@@ -258,7 +258,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           </div>
         )}
 
-        {tab === 'terminal' && <XtermTerminal workspaceId={workspace?.id} sessionId={sessionId} />}
+        {tab === 'terminal' && <TerminalPanel workspaceId={workspace?.id} sessionId={sessionId} />}
 
         {tab === 'files' && (
           <div className="flex flex-col flex-1 min-h-0">

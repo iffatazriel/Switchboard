@@ -12,6 +12,7 @@ import type {
   PlanItem,
   Session,
   Skill,
+  SystemInfo,
   Workspace,
 } from './types';
 
@@ -193,4 +194,11 @@ export const api = {
   testChannel: (id: string) =>
     req<{ ok: boolean; error?: string }>(`/api/channels/${id}/test`, { method: 'POST' }),
   deleteChannel: (id: string) => req<{ ok: boolean }>(`/api/channels/${id}`, { method: 'DELETE' }),
+
+  // Settings & System
+  getSettings: () => req<Record<string, string>>('/api/settings'),
+  saveSettings: (patch: Record<string, string>) =>
+    req<Record<string, string>>('/api/settings', { method: 'POST', body: JSON.stringify(patch) }),
+  getSystemInfo: () => req<SystemInfo>('/api/system/info'),
+  exportSystemBackup: () => req<Record<string, unknown>>('/api/system/export'),
 };

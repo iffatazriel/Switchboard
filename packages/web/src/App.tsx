@@ -10,6 +10,7 @@ import {
 import { Composer } from './components/Composer';
 import { ConfigViews } from './components/ConfigViews';
 import { LandingPage } from './components/LandingPage';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { Timeline, type PendingApproval } from './components/Timeline';
 import { Workbench } from './components/Workbench';
@@ -121,6 +122,8 @@ export function App() {
     autoSaveLearnings: false,
   });
   const [extractingLearn, setExtractingLearn] = useState(false);
+  const [appSettings, setAppSettings] = useState<Record<string, string>>({});
+  const appSettingsAppliedRef = useRef(false);
 
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
@@ -145,7 +148,7 @@ export function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [wsList, agList, skList, mcpList, autoList, chList, lrnList, lrnSettings] = await Promise.all([
+      const [wsList, agList, skList, mcpList, autoList, chList, lrnList, lrnSettings, appSett] = await Promise.all([
         api.listWorkspaces(),
         api.listAgents(),
         api.listSkills(),
@@ -154,8 +157,17 @@ export function App() {
         api.listChannels(),
         api.listLearningSuggestions(),
         api.getLearningSettings(),
+        api.getSettings(),
       ]);
       setDaemonOnline(true);
+      setAppSettings(appSett);
+      if (!appSettingsAppliedRef.current) {
+        appSettingsAppliedRef.current = true;
+        if (appSett.defaultViewMode === 'cli' || appSett.defaultViewMode === 'chat') {
+          setViewMode(appSett.defaultViewMode);
+        }
+        if (appSett.defaultIncludeDiff === 'false') setIncludeDiff(false);
+      }
       setWorkspaces(wsList);
       setAgents(agList);
       setSkills(skList);
@@ -279,10 +291,35 @@ export function App() {
 
   const handleNewSession = async () => {
     if (!activeWorkspace) return;
-    const created = await api.createSession(activeWorkspace.id, activeSession?.agentId || 'claude-cli');
+    let created = await api.createSession(
+      activeWorkspace.id,
+      appSettings.defaultAgentId || activeSession?.agentId || 'claude-cli'
+    );
+    if (appSettings.autoCreateWorktree === 'true') {
+      try {
+        const wt = await api.createWorktree(created.id);
+        created = wt.session;
+      } catch {
+        /* not a git repo or worktree failed: keep plain session */
+      }
+    }
     setSessions((prev) => [created, ...prev]);
     setActiveSessionId(created.id);
     setActiveSection('session');
+  };
+
+  const handleSaveAppSettings = async (patch: Record<string, string>) => {
+    const saved = await api.saveSettings(patch);
+    setAppSettings(saved);
+    if (patch.defaultViewMode === 'cli' || patch.defaultViewMode === 'chat') setViewMode(patch.defaultViewMode);
+    if (patch.defaultIncludeDiff !== undefined) setIncludeDiff(patch.defaultIncludeDiff !== 'false');
+  };
+
+  const handleResetLayout = () => {
+    setLeftWidth(DEFAULT_LEFT_WIDTH);
+    setRightWidth(DEFAULT_RIGHT_WIDTH);
+    setSidebarCollapsed(false);
+    setWbOpen(true);
   };
 
   const handleDeleteSession = async (id: string) => {
@@ -600,6 +637,20 @@ export function App() {
               activeWorkspace={activeWorkspace}
               agents={agents}
               onRefresh={refreshAll}
+            />
+          ) : activeSection === 'settings' ? (
+            <SettingsView
+              workspaces={workspaces}
+              activeWorkspace={activeWorkspace}
+              onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
+              agents={agents}
+              appSettings={appSettings}
+              learningSettings={learningSettings}
+              pendingLearningsCount={learningSuggestions.filter((s) => s.status === 'pending').length}
+              onSaveAppSettings={handleSaveAppSettings}
+              onResetLayout={handleResetLayout}
+              onNavigateSection={setActiveSection}
+              onRefreshAll={refreshAll}
             />
           ) : (
             <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">

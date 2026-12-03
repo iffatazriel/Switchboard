@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { WebSocket } from 'ws';
+import { getAllSettings } from './db.js';
 
 // Spawns a real POSIX PTY shell via Python3's stdlib `pty` module (zero native C++ build dependency)
 const PYTHON_PTY_SCRIPT = `
@@ -51,10 +52,12 @@ finally:
 
 export function attachPtyToWebSocket(ws: WebSocket, cwd: string): void {
   let child: ChildProcess;
+  const preferredShell = (getAllSettings().defaultShell || '').trim();
+  const shellEnv = preferredShell && preferredShell !== 'auto' ? { SHELL: preferredShell } : {};
   try {
     child = spawn('python3', ['-u', '-c', PYTHON_PTY_SCRIPT], {
       cwd,
-      env: { ...process.env, TERM: 'xterm-256color' },
+      env: { ...process.env, ...shellEnv, TERM: 'xterm-256color' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
   } catch (err) {

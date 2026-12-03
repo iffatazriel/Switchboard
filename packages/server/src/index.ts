@@ -7,7 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { WebSocketServer, type WebSocket } from 'ws';
+import os from 'node:os';
 import {
+  DATA_DIR,
+  DB_PATH,
   addMessage,
   addPlanItem,
   addWorkspace,
@@ -408,11 +411,72 @@ app.post('/api/memory', async (c) => {
 });
 app.delete('/api/memory/:id', (c) => c.json({ ok: deleteMemoryEntry(c.req.param('id')) }));
 
-// Settings
-app.get('/api/settings', (c) => c.json(getAllSettings()));
+// Settings (mask sensitive tokens on read, preserve when masked placeholder sent back)
+function maskSettings(raw: Record<string, string>): Record<string, string> {
+  const out = { ...raw };
+  if (out.githubToken) out.githubToken = '••••••••';
+  return out;
+}
+
+app.get('/api/settings', (c) => c.json(maskSettings(getAllSettings())));
 app.post('/api/settings', async (c) => {
   const body = await c.req.json<Record<string, string>>();
-  return c.json(setSettings(body));
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (k === 'githubToken' && v === '••••••••') continue;
+    clean[k] = String(v ?? '');
+  }
+  return c.json(maskSettings(setSettings(clean)));
+});
+
+// System Info & Sanitized JSON Export
+app.get('/api/system/info', (c) => {
+  let dbSizeBytes = 0;
+  try {
+    dbSizeBytes = fs.statSync(DB_PATH).size;
+  } catch {
+    dbSizeBytes = 0;
+  }
+  return c.json({
+    app: 'Switchboard',
+    version: '0.1.0',
+    nodeVersion: process.version,
+    platform: `${os.platform()} ${os.arch()}`,
+    port: Number(process.env.PORT || 4310),
+    dataDir: DATA_DIR,
+    dbPath: DB_PATH,
+    dbSizeBytes,
+    uptimeSec: Math.round(process.uptime()),
+    counts: {
+      workspaces: listWorkspaces().length,
+      sessions: listSessions().length,
+      agents: listAgents().length,
+      skills: listSkills().length,
+      mcpServers: listMcpServers().length,
+      memories: listMemoryEntries().length,
+      automations: listAutomations().length,
+      channels: listChannels().length,
+      pendingLearnings: listLearningSuggestions('pending').length,
+    },
+  });
+});
+
+app.get('/api/system/export', (c) => {
+  const settings = maskSettings(getAllSettings());
+  delete settings.githubToken;
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    app: 'Switchboard',
+    version: '0.1.0',
+    settings,
+    workspaces: listWorkspaces(),
+    skills: listSkills(),
+    mcpServers: listMcpServers().map((m) => ({ ...m, env: {} })),
+    memories: listMemoryEntries(),
+    automations: listAutomations(),
+    channels: listChannels().map((ch) => ({ ...ch, botToken: '' })),
+  };
+  return c.json(payload);
 });
 
 // Auto-Memory & Auto-Skill Learning Loop

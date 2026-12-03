@@ -24,11 +24,11 @@ import {
   type Workspace,
 } from './types.js';
 
-const DATA_DIR = process.env.SWITCHBOARD_DATA_DIR
+export const DATA_DIR = process.env.SWITCHBOARD_DATA_DIR
   ? path.resolve(process.env.SWITCHBOARD_DATA_DIR)
   : path.resolve(process.cwd(), '.data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const DB_PATH = path.join(DATA_DIR, 'agent-hub.sqlite');
+export const DB_PATH = path.join(DATA_DIR, 'agent-hub.sqlite');
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
@@ -533,15 +533,22 @@ export function createSession(input: {
 }): Session {
   const id = uid('sess');
   const ts = now();
+  const settings = getAllSettings();
   const title = input.title?.trim() || 'Sesi Baru';
   const branch = input.branch?.trim() || 'main';
-  const agentId = input.agentId || 'claude-cli';
+  const agentId = input.agentId || settings.defaultAgentId || 'claude-cli';
+  const permMode = (['ask', 'auto-edit', 'full-auto'].includes(settings.defaultPermissionMode || '')
+    ? settings.defaultPermissionMode
+    : 'auto-edit') as PermissionMode;
+  const effort = (['low', 'medium', 'high', 'max'].includes(settings.defaultReasoningEffort || '')
+    ? settings.defaultReasoningEffort
+    : 'medium') as ReasoningEffort;
   // Enable currently enabled MCP servers by default for new sessions
   const enabledMcps = listMcpServers().filter((m) => m.enabled).map((m) => m.id);
   db.prepare(`
-    INSERT INTO sessions (id, workspace_id, title, branch, agent_id, permission_mode, active_mcp_ids_json, active_skill_ids_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'auto-edit', ?, '[]', ?, ?)
-  `).run(id, input.workspaceId, title, branch, agentId, JSON.stringify(enabledMcps), ts, ts);
+    INSERT INTO sessions (id, workspace_id, title, branch, agent_id, reasoning_effort, permission_mode, active_mcp_ids_json, active_skill_ids_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)
+  `).run(id, input.workspaceId, title, branch, agentId, effort, permMode, JSON.stringify(enabledMcps), ts, ts);
   return getSession(id)!;
 }
 

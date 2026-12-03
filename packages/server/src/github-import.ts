@@ -1,3 +1,5 @@
+import { getAllSettings } from './db.js';
+
 export interface ParsedGithubUrl {
   owner: string;
   repo: string;
@@ -58,17 +60,18 @@ export function parseGithubUrl(input: string): ParsedGithubUrl | null {
   };
 }
 
-const GH_HEADERS: Record<string, string> = {
-  Accept: 'application/vnd.github+json',
-  'User-Agent': 'agent-hub-local',
-  ...(process.env.GITHUB_TOKEN || process.env.GH_TOKEN
-    ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN || process.env.GH_TOKEN}` }
-    : {}),
-};
+function getGhHeaders(): Record<string, string> {
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || getAllSettings().githubToken || '';
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'agent-hub-local',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   try {
-    const res = await fetch(url, { headers: GH_HEADERS, signal: AbortSignal.timeout(12000) });
+    const res = await fetch(url, { headers: getGhHeaders(), signal: AbortSignal.timeout(12000) });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {

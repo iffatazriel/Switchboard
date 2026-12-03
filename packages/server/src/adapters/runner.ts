@@ -1,6 +1,7 @@
 import { exec, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import { getAllSettings } from '../db.js';
 import { getGitDiff, listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile } from '../git.js';
 import { callMcpTool, listMcpTools, type McpToolDef } from '../mcp/client.js';
 import type {
@@ -119,6 +120,11 @@ export async function buildPromptContext(ctx: RunContext): Promise<{
   const sections: string[] = [];
   const steps: ToolStep[] = [];
   const caps = ctx.agent.capabilities;
+  const appSettings = getAllSettings();
+
+  if (appSettings.globalSystemPrompt?.trim()) {
+    sections.push(`## Global User Instructions\n${appSettings.globalSystemPrompt.trim()}`);
+  }
 
   // Capabilities + Reasoning Effort directives
   const enabledCaps = Object.entries(caps)
@@ -470,8 +476,21 @@ async function executeAgentTool(
   }
   if (name === 'run_shell') {
     const cmd = args.command || '';
+    const appSettings = getAllSettings();
+    const blocked = (appSettings.blockedCommands || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const matchedRule = blocked.find((pat) => cmd.toLowerCase().includes(pat.toLowerCase()));
+    if (matchedRule) {
+      return {
+        step: { id: `tool_${Date.now()}_sh`, kind: 'run', label: 'Shell', target: cmd.slice(0, 80), meta: 'blocked', output: `Diblokir oleh aturan Settings: "${matchedRule}"` },
+        resultText: `Command blocked by user safety settings rule: "${matchedRule}"`,
+      };
+    }
+    const timeoutSec = Math.min(300, Math.max(5, Number(appSettings.shellTimeoutSec) || 25));
     try {
-      const { stdout, stderr } = await execAsync(cmd, { cwd: workspacePath, timeout: 25000, maxBuffer: 4 * 1024 * 1024 });
+      const { stdout, stderr } = await execAsync(cmd, { cwd: workspacePath, timeout: timeoutSec * 1000, maxBuffer: 4 * 1024 * 1024 });
       const out = (stdout + (stderr ? `\n${stderr}` : '')).trim() || '(no output)';
       return {
         step: { id: `tool_${Date.now()}_sh`, kind: 'run', label: 'Shell', target: cmd.slice(0, 80), meta: 'exit 0', output: out.slice(0, 2500) },
@@ -595,8 +614,9 @@ async function runOpenAiCompatibleApi(
   let fullContent = '';
 
   try {
-    // Agentic tool loop (up to 6 turns)
-    for (let turn = 0; turn < 6; turn++) {
+    const maxToolSteps = Math.min(30, Math.max(2, Number(getAllSettings().maxToolSteps) || 12));
+    // Agentic tool loop
+    for (let turn = 0; turn < maxToolSteps; turn++) {
       const payload: Record<string, unknown> = {
         model: effectiveModel,
         messages: apiMessages,

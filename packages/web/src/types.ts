@@ -204,4 +204,27 @@ export interface ChannelConfig {
   createdAt: string;
 }
 
+export interface SystemInfo {
+  app: string;
+  version: string;
+  nodeVersion: string;
+  platform: string;
+  port: number;
+  dataDir: string;
+  dbPath: string;
+  dbSizeBytes: number;
+  uptimeSec: number;
+  counts: {
+    workspaces: number;
+    sessions: number;
+    agents: number;
+    skills: number;
+    mcpServers: number;
+    memories: number;
+    automations: number;
+    channels: number;
+    pendingLearnings: number;
+  };
+}
+
 export type ActiveSection = 'session' | 'skills' | 'mcp' | 'memory' | 'automations' | 'channels' | 'settings';

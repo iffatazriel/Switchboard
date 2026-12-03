@@ -87,12 +87,39 @@ import { resolveApproval, runAgent, stopSessionRun, type StreamEvent } from './a
 import { listMcpTools } from './mcp/client.js';
 import { attachPtyToWebSocket } from './pty.js';
 import type { ImageAttachment } from './types.js';
+import { bearerFrom, isAllowedHost, isAllowedOrigin, isUpgradeAuthorized, tokensMatch, AUTH_TOKEN } from './security.js';
 
 const execAsync = promisify(exec);
 const PORT = Number(process.env.PORT || 4310);
 
 const app = new Hono();
-app.use('/api/*', cors());
+const HOST = process.env.SWITCHBOARD_HOST || '127.0.0.1';
+const PUBLIC_API = new Set(['/api/health', '/api/auth/session']);
+
+// Reject requests addressed to non-loopback hostnames (DNS rebinding protection)
+app.use('*', async (c, next) => {
+  if (!isAllowedHost(c.req.header('host'))) return c.text('Host not allowed', 403);
+  await next();
+});
+app.use('/api/*', cors({ origin: (origin) => (isAllowedOrigin(origin) ? origin : null), allowHeaders: ['Content-Type', 'Authorization', 'X-Switchboard-Token'] }));
+app.use('/api/*', async (c, next) => {
+  if (c.req.method === 'OPTIONS' || PUBLIC_API.has(c.req.path)) return next();
+  const token =
+    c.req.header('x-switchboard-token') || bearerFrom(c.req.header('authorization')) || c.req.query('key') || '';
+  if (!tokensMatch(token)) return c.json({ error: 'Unauthorized' }, 401);
+  await next();
+});
+
+// Hands the local token to the Switchboard UI. Cross-site pages cannot read it (no CORS), and
+// rebinding is blocked by the Host check above.
+app.get('/api/auth/session', (c) => {
+  const site = c.req.header('sec-fetch-site');
+  if (site ? site !== 'same-origin' && site !== 'none' : !isAllowedOrigin(c.req.header('origin'))) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({ token: AUTH_TOKEN });
+});
 
 // WebSocket subscribers
 const wsClients = new Set<WebSocket>();
@@ -759,8 +786,8 @@ if (STATIC_WEB_DIR) {
   });
 }
 
-const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => {
-  console.log(`[switchboard:server] listening on http://127.0.0.1:${PORT}`);
+const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, () => {
+  console.log(`[switchboard:server] listening on http://${HOST}:${PORT}`);
 });
 
 // Start background Automation Scheduler & Telegram Channel Poller
@@ -783,6 +810,11 @@ wssPty.on('connection', (ws, req) => {
 });
 
 server.on('upgrade', (request, socket, head) => {
+  if (!isUpgradeAuthorized(request)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   const pathname = new URL(request.url || '/', 'http://localhost').pathname;
   if (pathname === '/ws/pty') {
     wssPty.handleUpgrade(request, socket, head, (ws) => {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, GitBranch, Menu, PanelRight, Sparkles } from 'lucide-react';
-import { api } from './api';
+import { api, wsUrl } from './api';
 import { AgentLogo } from './components/AgentLogo';
 import {
   AutomationsView,
@@ -228,8 +228,7 @@ export function App() {
 
   // WebSocket live stream
   useEffect(() => {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    const ws = new WebSocket(wsUrl('/ws'));
     ws.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);

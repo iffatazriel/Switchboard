@@ -649,8 +649,11 @@ export const ChannelsView: React.FC<{
 
                   {/* Inbound HTTP trigger URL */}
                   <div className="px-2.5 py-1.5 rounded-[7px] bg-black border border-[#141414] flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] text-[#666666] truncate">
-                      POST {inboundUrl}
+                    <span
+                      className="font-mono text-[10.5px] text-[#666666] truncate"
+                      title="Wajib header X-Switchboard-Token (isi dari ~/.switchboard/auth-token)"
+                    >
+                      POST {inboundUrl} · header X-Switchboard-Token
                     </span>
                     <button
                       type="button"

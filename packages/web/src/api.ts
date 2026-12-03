@@ -21,11 +21,39 @@ import type {
   Workspace,
 } from './types';
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+let tokenPromise: Promise<string> | null = null;
+let cachedToken = '';
+
+export function wsUrl(pathWithQuery: string): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const sep = pathWithQuery.includes('?') ? '&' : '?';
+  return `${proto}//${window.location.host}${pathWithQuery}${sep}token=${encodeURIComponent(cachedToken)}`;
+}
+
+// Local daemon token; required on every API call and WebSocket
+export function getAuthToken(): Promise<string> {
+  if (!tokenPromise) {
+    tokenPromise = fetch('/api/auth/session', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`auth ${r.status}`))))
+      .then((d: { token: string }) => (cachedToken = d.token))
+      .catch((err) => {
+        tokenPromise = null;
+        throw err;
+      });
+  }
+  return tokenPromise;
+}
+
+async function authedFetch(url: string, init?: RequestInit): Promise<Response> {
+  const token = await getAuthToken();
+  return fetch(url, {
     ...init,
+    headers: { 'Content-Type': 'application/json', 'X-Switchboard-Token': token, ...(init?.headers || {}) },
   });
+}
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await authedFetch(url, init);
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     throw new Error(text || `HTTP ${res.status}`);
@@ -35,10 +63,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 
 // Like req() but returns the JSON body even for 4xx so callers can show `error`
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-    ...init,
-  });
+  const res = await authedFetch(url, init);
   return res.json() as Promise<T>;
 }
 

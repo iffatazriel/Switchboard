@@ -3,6 +3,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { RefreshCw, Trash2 } from 'lucide-react';
+import { wsUrl } from '../api';
 
 interface XtermTerminalProps {
   workspaceId?: string;
@@ -53,11 +54,10 @@ export const XtermTerminal: React.FC<XtermTerminalProps> = ({ workspaceId, sessi
       }
     };
 
-    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     const qs = new URLSearchParams();
     if (workspaceId) qs.set('workspaceId', workspaceId);
     if (sessionId) qs.set('sessionId', sessionId);
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/pty?${qs.toString()}`);
+    const ws = new WebSocket(wsUrl(`/ws/pty?${qs.toString()}`));
     wsRef.current = ws;
     setStatus('connecting');
 

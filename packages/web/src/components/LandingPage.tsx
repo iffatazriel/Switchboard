@@ -5,15 +5,14 @@ import {
   Check,
   Copy,
   FileCode2,
-  GitBranch,
   Layers,
   Lock,
   Plug,
-  ShieldCheck,
   Terminal,
   X,
 } from 'lucide-react';
 import { AgentLogo } from './AgentLogo';
+import { HeroLiveDemo } from './HeroLiveDemo';
 
 interface LandingPageProps {
   onLaunchApp: () => void;
@@ -21,7 +20,6 @@ interface LandingPageProps {
 
 type Lang = 'en' | 'id';
 type Effort = 'low' | 'medium' | 'high' | 'max';
-type DemoTab = 'changes' | 'terminal' | 'mcp';
 
 const COPY = {
   en: {
@@ -130,49 +128,6 @@ const COPY = {
   },
 } as const;
 
-const AGENTS_SHOWCASE = [
-  {
-    id: 'claude',
-    name: 'Claude Code',
-    kind: 'Local CLI',
-    model: 'claude-sonnet-4-5',
-    step: 'Read packages/server/src/auth.ts',
-    meta: '142 lines',
-    log: 'Mapped 3 middleware guards and drafted a token-rotation plan with zero breaking changes.',
-    termOut: '$ git status -sb\n## agent/auth-refresh\n M packages/server/src/auth.ts',
-  },
-  {
-    id: 'commandcode',
-    name: 'Command Code',
-    kind: 'CLI / ACP Plan',
-    model: 'Auto (Plan)',
-    step: 'Edit packages/server/src/auth.ts',
-    meta: '+24 -6',
-    log: 'Applied refresh token rotation and updated tests directly via your local Command Code subscription.',
-    termOut: '$ cmd --headless -p "rotate refresh tokens"\n✓ Patched packages/server/src/auth.ts (+24 -6)',
-  },
-  {
-    id: 'codex',
-    name: 'Codex',
-    kind: 'Local CLI',
-    model: 'gpt-5-codex',
-    step: 'Run pnpm test auth.spec.ts',
-    meta: '14 passed',
-    log: 'Verified all auth rotation assertions on isolated worktree branch agent/auth-refresh.',
-    termOut: '$ pnpm test auth.spec.ts\n✓ rotates token family (12ms)\n✓ revokes replayed token (9ms)\n14 passed (0.84s)',
-  },
-  {
-    id: 'openrouter',
-    name: 'OpenRouter',
-    kind: 'API · 466 models',
-    model: 'claude-opus-4-1',
-    step: 'MCP:github -> review_diff',
-    meta: 'clean',
-    log: 'Completed security audit across the worktree diff and saved conventions to workspace Memory.',
-    termOut: '$ mcp call github/review_diff --branch agent/auth-refresh\n✓ 0 high-risk findings · ready to commit',
-  },
-];
-
 const LOGO_STRIP = [
   { logo: 'claude', label: 'Claude Code' },
   { logo: 'commandcode', label: 'Command Code' },
@@ -185,10 +140,7 @@ const LOGO_STRIP = [
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
   const [lang, setLang] = useState<Lang>('en');
-  const [activeIdx, setActiveIdx] = useState(1);
   const [effort, setEffort] = useState<Effort>('high');
-  const [demoTab, setDemoTab] = useState<DemoTab>('changes');
-  const [approvalState, setApprovalState] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   // Interactive Bento capability toggles
@@ -202,7 +154,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
   });
 
   const t = COPY[lang];
-  const current = AGENTS_SHOWCASE[activeIdx];
   const quickstartCmd = 'git clone https://github.com/iffatazriel/switchboard && cd switchboard && pnpm install && pnpm dev';
 
   const handleCopy = async () => {
@@ -334,215 +285,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
             </button>
           </div>
 
-          {/* 3-Column Interactive Flagship App Frame */}
-          <div className="mt-16 text-left rounded-[18px] p-[1px] bg-gradient-to-b from-white/[0.16] via-white/[0.06] to-white/[0.02] shadow-[0_40px_120px_rgba(0,0,0,0.95)]">
-            <div className="rounded-[17px] bg-[#050505] overflow-hidden">
-              {/* Top Window Bar */}
-              <div className="h-[44px] px-4 border-b border-[#141414] flex items-center justify-between gap-3 bg-[#080808]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#242424]" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#242424]" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#242424]" />
-                  <span className="ml-2 font-mono text-[11.5px] text-[#7A7A7A]">switchboard — auth-refresh</span>
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[11px] text-[#7A7A7A]">
-                  <GitBranch size={11} />
-                  <span className="hidden sm:inline">agent/auth-refresh</span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#141414] border border-white/[0.08] text-[#E5E5E5]">WT</span>
-                </div>
-              </div>
-
-              {/* Interactive Agent & Effort Bar */}
-              <div className="px-4 py-2.5 border-b border-[#141414] flex flex-wrap items-center justify-between gap-3 bg-black">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {AGENTS_SHOWCASE.map((ag, idx) => (
-                    <button
-                      key={ag.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveIdx(idx);
-                        setApprovalState('pending');
-                      }}
-                      className={`h-[30px] px-2.5 rounded-[8px] border text-[12px] inline-flex items-center gap-2 transition-all ${
-                        activeIdx === idx
-                          ? 'bg-[#141414] border-white/[0.16] text-white'
-                          : 'bg-transparent border-transparent text-[#7A7A7A] hover:text-[#D4D4D4] hover:bg-[#0B0B0B]'
-                      }`}
-                    >
-                      <AgentLogo logo={ag.id} size={14} />
-                      <span className="font-medium">{ag.name}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-1 font-mono text-[11px]">
-                  <span className="text-[#555555] mr-1">effort</span>
-                  {(['low', 'medium', 'high', 'max'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setEffort(lvl)}
-                      className={`px-2 py-0.5 rounded-[6px] capitalize transition-colors ${
-                        effort === lvl ? 'bg-[#181818] text-white border border-white/[0.14]' : 'text-[#666666] hover:text-[#AAAAAA]'
-                      }`}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 3-Column Interior */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[340px]">
-                {/* Mini Sidebar */}
-                <div className="hidden lg:flex lg:col-span-2 flex-col gap-1.5 p-3 border-r border-[#141414] bg-[#060606] text-[11.5px]">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#555555] px-2 pt-1 pb-1">
-                    Sessions
-                  </div>
-                  <div className="px-2 py-1.5 rounded-[6px] bg-[#141414] text-[#ECECEC] font-medium truncate">
-                    Auth token rotation
-                  </div>
-                  <div className="px-2 py-1.5 rounded-[6px] text-[#666666] truncate">Fix PTY resize</div>
-                  <div className="px-2 py-1.5 rounded-[6px] text-[#666666] truncate">Import MCP repo</div>
-                  <div className="mt-auto pt-3 border-t border-[#141414] flex flex-col gap-1 font-mono text-[10.5px] text-[#666666] px-2">
-                    <span className="flex justify-between">
-                      <span>Skills</span>
-                      <span className="text-[#9A9A9A]">4</span>
-                    </span>
-                    <span className="flex justify-between">
-                      <span>MCP</span>
-                      <span className="text-[#9A9A9A]">2</span>
-                    </span>
-                    <span className="flex justify-between">
-                      <span>Memory</span>
-                      <span className="text-[#9A9A9A]">3</span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Center Timeline */}
-                <div className="lg:col-span-6 p-5 sm:p-6 bg-black flex flex-col gap-4 border-b lg:border-b-0 lg:border-r border-[#141414]">
-                  <div className="self-end max-w-[88%] rounded-[12px] bg-[#0C0C0C] border border-[#1C1C1C] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#E5E5E5]">
-                    Refactor JWT refresh rotation in <span className="font-mono text-[#BDBDBD]">@server/src/auth.ts</span> and run tests on an isolated worktree.
-                  </div>
-
-                  <div className="flex items-center gap-2.5 font-mono text-[10.5px] text-[#555555]">
-                    <span className="h-px flex-1 bg-[#141414]" />
-                    <span>
-                      handoff → {current.name} · {current.model} · {effort}
-                    </span>
-                    <span className="h-px flex-1 bg-[#141414]" />
-                  </div>
-
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center gap-2">
-                      <AgentLogo logo={current.id} size={16} />
-                      <span className="text-[13px] font-semibold text-white">{current.name}</span>
-                      <span className="font-mono text-[11px] text-[#666666]">{current.kind}</span>
-                    </div>
-
-                    <div className="px-3 py-2 rounded-[8px] bg-[#080808] border border-[#161616] font-mono text-[11.5px] flex items-center justify-between gap-3">
-                      <span className="text-[#D4D4D4] truncate">{current.step}</span>
-                      <span className="text-[#666666] shrink-0">{current.meta}</span>
-                    </div>
-
-                    <p className="text-[13.5px] leading-relaxed text-[#B5B5B5]">{current.log}</p>
-                  </div>
-
-                  {/* Interactive Approval Card right inside the hero demo */}
-                  <div className="mt-auto p-3 rounded-[10px] bg-[#0A0A0A] border border-[#222222] flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-[12px] font-medium text-[#ECECEC] flex items-center gap-1.5">
-                        <ShieldCheck size={13} className="text-[#8E8E8E]" />
-                        <span>Approval · run_shell</span>
-                      </div>
-                      <div className="font-mono text-[11px] text-[#7A7A7A] truncate">pnpm test auth.spec.ts</div>
-                    </div>
-                    {approvalState === 'pending' ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setApprovalState('rejected')}
-                          className="px-2.5 py-1 rounded-[6px] bg-black border border-[#222222] text-[11px] text-[#8E8E8E] hover:text-white"
-                        >
-                          Reject
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setApprovalState('approved');
-                            setDemoTab('terminal');
-                          }}
-                          className="px-2.5 py-1 rounded-[6px] bg-[#EDEDED] text-black text-[11px] font-semibold hover:bg-white"
-                        >
-                          Approve
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#141414] border border-[#262626] text-[#CCCCCC]">
-                        {approvalState === 'approved' ? 'approved ✓' : 'rejected'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right Interactive Workbench */}
-                <div className="lg:col-span-4 p-4 sm:p-5 bg-[#060606] flex flex-col gap-3">
-                  <div className="flex items-center gap-1 border-b border-[#141414] pb-2.5 font-mono text-[11px]">
-                    {(
-                      [
-                        ['changes', 'Changes'],
-                        ['terminal', 'Terminal (PTY)'],
-                        ['mcp', 'MCP (2)'],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setDemoTab(id)}
-                        className={`px-2 py-1 rounded-[6px] transition-colors ${
-                          demoTab === id ? 'bg-[#141414] text-white' : 'text-[#666666] hover:text-[#CCCCCC]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {demoTab === 'changes' && (
-                    <pre className="flex-1 p-3 rounded-[9px] bg-black border border-[#151515] font-mono text-[11px] leading-[1.7] overflow-x-auto text-[#8A8A8A]">
-{`@@ -42,5 +42,9 @@ rotateToken(id)
--  const token = signJwt(id);
--  return { token };
-+  const prev = await db.revoke(id);
-+  const token = signJwt(id, prev);
-+  await db.saveRefresh(id, token);
-+  return { token, rotated: true };`}
-                    </pre>
-                  )}
-
-                  {demoTab === 'terminal' && (
-                    <pre className="flex-1 p-3 rounded-[9px] bg-black border border-[#151515] font-mono text-[11px] leading-[1.7] overflow-x-auto text-[#CCCCCC]">
-                      {current.termOut}
-                      {approvalState === 'approved' ? '\n\n[approved] 14/14 specs passed ✓' : '\n_'}
-                    </pre>
-                  )}
-
-                  {demoTab === 'mcp' && (
-                    <div className="flex-1 flex flex-col gap-2 font-mono text-[11px]">
-                      <div className="p-2.5 rounded-[8px] bg-black border border-[#161616]">
-                        <div className="text-[#ECECEC]">server-filesystem</div>
-                        <div className="text-[#666666] mt-0.5">stdio · 8 tools ready</div>
-                      </div>
-                      <div className="p-2.5 rounded-[8px] bg-black border border-[#161616]">
-                        <div className="text-[#ECECEC]">github-mcp</div>
-                        <div className="text-[#666666] mt-0.5">stdio · create_pr, review_diff</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          {/* Living Animated 3-Column Switchboard Demo */}
+          <HeroLiveDemo />
 
           {/* Calm Borderless Agent Logo Strip */}
           <div className="mt-14 pt-6">

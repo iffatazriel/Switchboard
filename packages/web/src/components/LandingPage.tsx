@@ -167,7 +167,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
   };
 
   return (
-    <div className="min-h-screen bg-black text-[#ECECEC] selection:bg-[#262626] selection:text-white overflow-x-hidden relative">
+    <div className="min-h-screen bg-black text-[#ECECEC] selection:bg-[#262626] selection:text-white overflow-x-clip relative">
       {/* Architectural dot-grid & soft top sheen (100% pure monochrome) */}
       <div
         aria-hidden="true"
@@ -188,11 +188,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
         }}
       />
 
-      {/* Floating Pill Navbar */}
-      <div className="sticky top-3 z-40 px-4">
-        <header className="max-w-[860px] mx-auto h-[52px] px-3.5 rounded-full bg-[#080808]/85 backdrop-blur-xl border border-white/[0.09] shadow-[0_12px_40px_rgba(0,0,0,0.85)] flex items-center justify-between gap-4">
-          <a href="#" className="flex items-center gap-2.5 pl-1">
-            <span className="w-[26px] h-[26px] rounded-full bg-[#121212] border border-white/[0.12] grid place-items-center">
+      {/* Sticky Navbar */}
+      <div className="sticky top-0 z-40 bg-black/80 backdrop-blur-xl border-b border-white/[0.07]">
+        <header className="max-w-[1120px] mx-auto h-[56px] px-5 flex items-center justify-between gap-4">
+          <a href="#" className="flex items-center gap-2.5">
+            <span className="w-[26px] h-[26px] rounded-[7px] bg-[#121212] border border-white/[0.12] grid place-items-center">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
                 <rect x="2" y="2.5" width="5" height="5" rx="1.2" stroke="#ECECEC" strokeWidth="1.5" />
                 <rect x="9" y="8.5" width="5" height="5" rx="1.2" fill="#ECECEC" />
@@ -215,13 +215,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
           </nav>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center bg-black border border-white/[0.08] rounded-full p-0.5 font-mono text-[10.5px]">
+            <div className="flex items-center bg-black border border-white/[0.08] rounded-[7px] p-0.5 font-mono text-[10.5px]">
               {(['en', 'id'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => setLang(code)}
-                  className={`px-2 py-0.5 rounded-full uppercase transition-colors ${
+                  className={`px-2 py-0.5 rounded-[5px] uppercase transition-colors ${
                     lang === code ? 'bg-[#1F1F1F] text-white' : 'text-[#666666] hover:text-[#CCCCCC]'
                   }`}
                 >
@@ -232,7 +232,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
             <button
               type="button"
               onClick={onLaunchApp}
-              className="h-[32px] px-3.5 rounded-full bg-[#F2F2F2] text-black text-[12px] font-semibold inline-flex items-center gap-1.5 hover:bg-white transition-colors"
+              className="h-[32px] px-3.5 rounded-[7px] bg-[#F2F2F2] text-black text-[12px] font-semibold inline-flex items-center gap-1.5 hover:bg-white transition-colors"
             >
               <span>{t.launch}</span>
               <ArrowRight size={12} />

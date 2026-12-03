@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AgentLogo } from './AgentLogo';
 import { HeroLiveDemo } from './HeroLiveDemo';
+import { BrandMark } from './BrandMark';
 
 interface LandingPageProps {
   onLaunchApp: () => void;
@@ -192,13 +193,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
       <div className="sticky top-0 z-40 bg-black/80 backdrop-blur-xl border-b border-white/[0.07]">
         <header className="max-w-[1120px] mx-auto h-[56px] px-5 flex items-center justify-between gap-4">
           <a href="#" className="flex items-center gap-2.5">
-            <span className="w-[26px] h-[26px] rounded-[7px] bg-[#121212] border border-white/[0.12] grid place-items-center">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                <rect x="2" y="2.5" width="5" height="5" rx="1.2" stroke="#ECECEC" strokeWidth="1.5" />
-                <rect x="9" y="8.5" width="5" height="5" rx="1.2" fill="#ECECEC" />
-                <path d="M7 5H11.5V8.5M4.5 7.5V11H9" stroke="#7A7A7A" strokeWidth="1.3" strokeLinecap="round" />
-              </svg>
-            </span>
+            <BrandMark size={26} className="shrink-0" />
             <span className="text-[13.5px] font-semibold tracking-[-0.02em]">Switchboard</span>
           </a>
 

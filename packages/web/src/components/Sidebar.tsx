@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { ActiveSection, AgentConfig, Session, Workspace } from '../types';
 import { AgentLogo } from './AgentLogo';
+import { BrandMark } from './BrandMark';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -151,13 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title="Kembali ke Landing Page Switchboard"
               className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-85 transition-opacity"
             >
-              <div className="w-[22px] h-[22px] rounded-[6px] bg-[#0D0D0D] border border-[#242424] grid place-items-center shrink-0">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                  <rect x="2" y="2.5" width="5" height="5" rx="1.2" stroke="#ECECEC" strokeWidth="1.5" />
-                  <rect x="9" y="8.5" width="5" height="5" rx="1.2" fill="#ECECEC" />
-                  <path d="M7 5H11.5V8.5M4.5 7.5V11H9" stroke="#8E8E8E" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
-              </div>
+              <BrandMark size={22} className="shrink-0" />
               <div className="min-w-0">
                 <div className="text-[14px] font-semibold tracking-[-0.02em] truncate">Switchboard</div>
               </div>

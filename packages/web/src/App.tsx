@@ -231,7 +231,7 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSidebarCollapsed(false);
-        setTimeout(() => document.getElementById('sidebar-search-input')?.focus(), 20);
+        window.dispatchEvent(new Event('switchboard:open-search'));
       }
       if (e.key === 'Escape') {
         setHandoffMenuOpen(false);

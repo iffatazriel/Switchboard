@@ -1,13 +1,17 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Brain,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
   PanelLeft,
   Plug,
   Plus,
   Search,
   Settings,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { ActiveSection, AgentConfig, Session, Workspace } from '../types';
 import { AgentLogo } from './AgentLogo';
@@ -63,9 +67,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenLanding,
   daemonOnline,
 }) => {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onOpenSearch = () => {
+      setSearchOpen(true);
+      setTimeout(() => searchInputRef.current?.focus(), 20);
+    };
+    window.addEventListener('switchboard:open-search', onOpenSearch);
+    return () => window.removeEventListener('switchboard:open-search', onOpenSearch);
+  }, []);
+
   const agentMap = new Map(agents.map((a) => [a.id, a]));
   const cliAgents = agents.filter((a) => a.kind !== 'api');
   const apiAgents = agents.filter((a) => a.kind === 'api');
+  const readyAgentsCount =
+    cliAgents.filter((a) => a.detection?.installed).length + apiAgents.filter((a) => a.enabled).length;
 
   const filteredSessions = sessions.filter((s) => {
     const q = searchQuery.trim().toLowerCase();
@@ -74,11 +93,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   });
 
   const configItems: { id: ActiveSection; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'skills', label: 'Skills', icon: <BookOpen size={15} />, count: skillsCount },
-    { id: 'mcp', label: 'MCP Servers', icon: <Plug size={15} />, count: mcpCount },
-    { id: 'memory', label: 'Memory', icon: <Brain size={15} />, count: memoryCount },
-    { id: 'settings', label: 'Settings', icon: <Settings size={15} /> },
+    { id: 'skills', label: 'Skills', icon: <BookOpen size={14} />, count: skillsCount },
+    { id: 'mcp', label: 'MCP Servers', icon: <Plug size={14} />, count: mcpCount },
+    { id: 'memory', label: 'Memory', icon: <Brain size={14} />, count: memoryCount },
+    { id: 'settings', label: 'Settings', icon: <Settings size={14} /> },
   ];
+
+  const showSearchInput = !collapsed && (searchOpen || searchQuery.length > 0);
 
   return (
     <>
@@ -100,7 +121,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ].join(' ')}
       >
         {/* Header */}
-        <div className={`h-[52px] flex items-center shrink-0 ${collapsed ? 'justify-center px-0' : 'justify-between pl-4 pr-3'}`}>
+        <div
+          className={`h-[52px] flex items-center shrink-0 ${
+            collapsed ? 'justify-center px-0' : 'justify-between pl-4 pr-3'
+          }`}
+        >
           {!collapsed && (
             <button
               type="button"
@@ -131,49 +156,97 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* New Session + Search */}
-        <div className={collapsed ? 'px-2 pb-2.5 flex flex-col gap-2' : 'px-3 pb-3 flex flex-col gap-2'}>
-          <button
-            type="button"
-            onClick={() => {
-              onNewSession();
-              onCloseMobile();
-            }}
-            title="Sesi baru"
-            className={[
-              'h-[34px] rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] hover:border-[#2C2C2C] text-[13px] font-medium text-[#ECECEC] flex items-center transition-colors',
-              collapsed ? 'justify-center w-[38px] mx-auto px-0' : 'gap-2 px-3',
-            ].join(' ')}
-          >
-            <Plus size={14} />
-            {!collapsed && <span>Sesi baru</span>}
-          </button>
+        {/* Compact Action Row: New Session + Search Toggle */}
+        <div className={collapsed ? 'px-2 pb-2.5 flex flex-col gap-1.5' : 'px-3 pb-2.5 flex flex-col gap-2'}>
+          <div className={collapsed ? 'flex flex-col items-center gap-1.5' : 'flex items-center gap-1.5'}>
+            <button
+              type="button"
+              onClick={() => {
+                onNewSession();
+                onCloseMobile();
+              }}
+              title="Sesi baru"
+              className={[
+                'h-[32px] rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] hover:border-[#2C2C2C] text-[12.5px] font-medium text-[#ECECEC] flex items-center transition-colors',
+                collapsed ? 'justify-center w-[36px] px-0' : 'flex-1 gap-2 px-2.5',
+              ].join(' ')}
+            >
+              <Plus size={14} className="shrink-0" />
+              {!collapsed && <span className="truncate">Sesi baru</span>}
+            </button>
 
-          {!collapsed && (
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showSearchInput) {
+                    onSearchChange('');
+                    setSearchOpen(false);
+                  } else {
+                    setSearchOpen(true);
+                    setTimeout(() => searchInputRef.current?.focus(), 20);
+                  }
+                }}
+                title="Cari sesi (⌘K)"
+                aria-label="Cari sesi"
+                className={`w-[32px] h-[32px] rounded-[7px] border grid place-items-center shrink-0 transition-colors ${
+                  showSearchInput
+                    ? 'bg-[#141414] border-[#2C2C2C] text-[#ECECEC]'
+                    : 'bg-transparent border-[#161616] text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#111111]'
+                }`}
+              >
+                <Search size={13} />
+              </button>
+            )}
+          </div>
+
+          {showSearchInput && (
             <div className="relative">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#555555] pointer-events-none" />
+              <Search
+                size={12}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#555555] pointer-events-none"
+              />
               <input
+                ref={searchInputRef}
                 id="sidebar-search-input"
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Cari sesi..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    onSearchChange('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Cari sesi atau branch..."
                 aria-label="Cari sesi"
-                className="w-full h-[32px] bg-black border border-[#161616] focus:border-[#2C2C2C] focus:outline-none rounded-[7px] pl-8 pr-9 text-[12.5px] text-[#ECECEC] placeholder:text-[#555555]"
+                className="w-full h-[30px] bg-black border border-[#1F1F1F] focus:border-[#2C2C2C] focus:outline-none rounded-[7px] pl-7 pr-7 text-[12px] text-[#ECECEC] placeholder:text-[#555555]"
               />
-              <span className="absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[10px] text-[#555555]">⌘K</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onSearchChange('');
+                  setSearchOpen(false);
+                }}
+                aria-label="Tutup pencarian"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded grid place-items-center text-[#555555] hover:text-[#ECECEC]"
+              >
+                <X size={11} />
+              </button>
             </div>
           )}
         </div>
 
-        {/* Scrollable nav */}
-        <div className="flex-1 overflow-y-auto px-2 pb-4 flex flex-col gap-5">
+        {/* Scrollable Main Area: Sessions (primary) + Collapsible Agents Accordion */}
+        <div className="flex-1 overflow-y-auto px-2 pb-3 flex flex-col gap-3 min-h-0">
           {/* Sessions */}
           <div className="flex flex-col gap-0.5">
             {!collapsed && (
-              <div className="px-2.5 pb-1.5 flex items-center justify-between text-[11px] font-medium text-[#555555]">
-                <span>Sesi</span>
-                <span className="font-mono text-[10px] truncate max-w-[130px]">{workspace?.name || ''}</span>
+              <div className="px-2.5 pt-1 pb-1 flex items-center justify-between text-[11px] text-[#555555]">
+                <span className="font-medium">Sesi</span>
+                <span className="font-mono text-[10px] truncate max-w-[140px]" title={workspace?.path || ''}>
+                  {workspace?.name || ''}
+                </span>
               </div>
             )}
             {filteredSessions.length === 0 && !collapsed && (
@@ -187,7 +260,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={s.id}
                   className={[
                     'group relative flex items-center rounded-[7px] transition-colors',
-                    isActive ? 'bg-[#141414] text-[#ECECEC]' : 'text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC]',
+                    isActive
+                      ? 'bg-[#141414] text-[#ECECEC]'
+                      : 'text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC]',
                   ].join(' ')}
                 >
                   {isActive && (
@@ -199,14 +274,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onSelectSession(s.id);
                       onCloseMobile();
                     }}
-                    title={s.title}
-                    className={`flex-1 min-w-0 min-h-[38px] flex items-center ${collapsed ? 'justify-center py-2' : 'gap-2.5 px-2.5 py-1.5 text-left'}`}
+                    title={`${s.title} (${s.branch})`}
+                    className={`flex-1 min-w-0 min-h-[36px] flex items-center ${
+                      collapsed ? 'justify-center py-2' : 'gap-2.5 px-2.5 py-1.5 text-left'
+                    }`}
                   >
-                    <AgentLogo logo={ag?.logo} size={16} />
+                    <AgentLogo logo={ag?.logo} size={15} />
                     {!collapsed && (
                       <div className="min-w-0 flex-1">
-                        <div className={`text-[13px] truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>{s.title}</div>
-                        <div className="font-mono text-[10.5px] text-[#555555] truncate">{s.branch}</div>
+                        <div className={`text-[12.5px] leading-snug truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>
+                          {s.title}
+                        </div>
+                        <div className="font-mono text-[10px] text-[#555555] truncate">{s.branch}</div>
                       </div>
                     )}
                   </button>
@@ -228,106 +307,120 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
           </div>
 
-          {/* Local CLI Agents */}
-          <div className="flex flex-col gap-0.5">
-            {!collapsed && <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#555555]">Local CLI</div>}
-            {cliAgents.map((a) => (
+          {/* Collapsible Agents Accordion (hidden in collapsed icon rail to keep rail clean) */}
+          {!collapsed && (
+            <div className="pt-2 border-t border-[#121212] flex flex-col gap-0.5">
               <button
-                key={a.id}
                 type="button"
-                onClick={() => {
-                  onQuickPickAgent(a.id);
-                  onCloseMobile();
-                }}
-                title={`${a.name} (${a.detection?.installed ? 'siap' : 'belum terpasang'})`}
-                className={`min-h-[34px] rounded-[7px] flex items-center text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC] transition-colors ${
-                  collapsed ? 'justify-center py-2' : 'gap-2.5 px-2.5 py-1.5 text-left'
-                }`}
+                onClick={() => setAgentsOpen((o) => !o)}
+                aria-expanded={agentsOpen}
+                className="w-full h-[30px] px-2.5 rounded-[7px] flex items-center justify-between text-[11.5px] text-[#7A7A7A] hover:text-[#ECECEC] hover:bg-[#0D0D0D] transition-colors"
               >
-                <AgentLogo logo={a.logo} size={15} />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 text-[13px] truncate">{a.name}</span>
-                    <span className="font-mono text-[10px] text-[#555555] px-1.5 py-0.5 rounded border border-[#161616]">
-                      {a.detection?.installed ? a.kind.toUpperCase() : 'off'}
-                    </span>
-                  </>
-                )}
+                <span className="flex items-center gap-2 font-medium">
+                  <Cpu size={12} className="text-[#555555]" />
+                  <span>Agents</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] text-[#555555]">{readyAgentsCount} siap</span>
+                  {agentsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </span>
               </button>
-            ))}
-          </div>
 
-          {/* API Agents */}
-          <div className="flex flex-col gap-0.5">
-            {!collapsed && <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#555555]">API</div>}
-            {apiAgents.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => {
-                  onQuickPickAgent(a.id);
-                  onCloseMobile();
-                }}
-                title={a.name}
-                className={`min-h-[34px] rounded-[7px] flex items-center text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC] transition-colors ${
-                  collapsed ? 'justify-center py-2' : 'gap-2.5 px-2.5 py-1.5 text-left'
-                }`}
-              >
-                <AgentLogo logo={a.logo} size={15} />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 text-[13px] truncate">{a.name}</span>
-                    <span className="font-mono text-[10px] text-[#555555] px-1.5 py-0.5 rounded border border-[#161616]">
-                      API
-                    </span>
-                  </>
-                )}
-              </button>
-            ))}
-          </div>
+              {agentsOpen && (
+                <div className="mt-1 flex flex-col gap-0.5">
+                  <div className="px-2.5 pt-1 pb-0.5 text-[10px] uppercase tracking-wider text-[#4A4A4A]">
+                    Local CLI / ACP
+                  </div>
+                  {cliAgents.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        onQuickPickAgent(a.id);
+                        onCloseMobile();
+                      }}
+                      title={`${a.name} (${a.detection?.installed ? 'siap' : 'belum terpasang'})`}
+                      className="min-h-[30px] px-2.5 py-1 rounded-[6px] flex items-center gap-2 text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC] text-left transition-colors"
+                    >
+                      <AgentLogo logo={a.logo} size={14} />
+                      <span className="flex-1 text-[12.5px] truncate">{a.name}</span>
+                      <span className="font-mono text-[9.5px] text-[#555555]">
+                        {a.detection?.installed ? a.kind.toUpperCase() : 'off'}
+                      </span>
+                    </button>
+                  ))}
 
-          {/* Konfigurasi: Skills, MCP, Memory, Settings */}
-          <div className="flex flex-col gap-0.5">
-            {!collapsed && <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#555555]">Konfigurasi</div>}
-            {configItems.map((item) => {
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectSection(item.id);
-                    onCloseMobile();
-                  }}
-                  title={item.label}
-                  className={[
-                    'relative min-h-[34px] rounded-[7px] flex items-center transition-colors',
-                    collapsed ? 'justify-center py-2' : 'gap-2.5 px-2.5 py-1.5 text-left',
-                    active ? 'bg-[#141414] text-[#ECECEC] font-medium' : 'text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC]',
-                  ].join(' ')}
-                >
-                  {active && (
-                    <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded bg-[#ECECEC]" aria-hidden="true" />
-                  )}
-                  <span className="shrink-0">{item.icon}</span>
-                  {!collapsed && (
-                    <>
-                      <span className="flex-1 text-[13px]">{item.label}</span>
-                      {item.count !== undefined && (
-                        <span className="font-mono text-[10.5px] text-[#555555]">{item.count}</span>
-                      )}
-                    </>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                  <div className="px-2.5 pt-2 pb-0.5 text-[10px] uppercase tracking-wider text-[#4A4A4A]">
+                    API
+                  </div>
+                  {apiAgents.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        onQuickPickAgent(a.id);
+                        onCloseMobile();
+                      }}
+                      title={a.name}
+                      className="min-h-[30px] px-2.5 py-1 rounded-[6px] flex items-center gap-2 text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC] text-left transition-colors"
+                    >
+                      <AgentLogo logo={a.logo} size={14} />
+                      <span className="flex-1 text-[12.5px] truncate">{a.name}</span>
+                      <span className="font-mono text-[9.5px] text-[#555555]">API</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Footer */}
-        <div className={`py-3 border-t border-[#161616] flex items-center text-[12px] text-[#555555] shrink-0 ${collapsed ? 'justify-center px-0' : 'gap-2.5 px-4'}`}>
+        {/* Pinned Bottom Configuration Dock */}
+        <div className="shrink-0 border-t border-[#161616] px-2 py-2 flex flex-col gap-0.5 bg-[#060606]">
+          {configItems.map((item) => {
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onSelectSection(item.id);
+                  onCloseMobile();
+                }}
+                title={item.label}
+                className={[
+                  'relative min-h-[32px] rounded-[7px] flex items-center transition-colors',
+                  collapsed ? 'justify-center py-1.5' : 'gap-2.5 px-2.5 py-1 text-left',
+                  active
+                    ? 'bg-[#141414] text-[#ECECEC] font-medium'
+                    : 'text-[#8E8E8E] hover:bg-[#0D0D0D] hover:text-[#ECECEC]',
+                ].join(' ')}
+              >
+                {active && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded bg-[#ECECEC]" aria-hidden="true" />
+                )}
+                <span className="shrink-0">{item.icon}</span>
+                {!collapsed && (
+                  <>
+                    <span className="flex-1 text-[12.5px] truncate">{item.label}</span>
+                    {item.count !== undefined && (
+                      <span className="font-mono text-[10.5px] text-[#555555]">{item.count}</span>
+                    )}
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Footer Daemon Status */}
+        <div
+          className={`py-2.5 border-t border-[#141414] flex items-center text-[11.5px] text-[#555555] shrink-0 ${
+            collapsed ? 'justify-center px-0' : 'gap-2 px-4'
+          }`}
+        >
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${daemonOnline ? 'bg-[#ECECEC]' : 'bg-[#3A3A3A]'}`} />
-          {!collapsed && <span>{daemonOnline ? 'Daemon lokal · :4310' : 'Daemon terputus'}</span>}
+          {!collapsed && <span className="truncate">{daemonOnline ? 'Daemon lokal · :4310' : 'Daemon terputus'}</span>}
         </div>
       </aside>
     </>

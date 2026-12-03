@@ -8,6 +8,7 @@ import {
   Loader2,
   Plug,
   RefreshCw,
+  Shield,
   Sliders,
   Square,
   X,
@@ -358,94 +359,99 @@ export const Composer: React.FC<ComposerProps> = ({
           className="w-full bg-transparent border-none resize-none outline-none text-[14px] leading-relaxed text-[#ECECEC] placeholder:text-[#555555] min-h-[44px]"
         />
 
-        <div ref={menuWrapRef} className="flex items-center justify-between gap-2 flex-wrap relative">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Custom Agent Picker */}
-            <button
-              type="button"
-              onClick={() => setOpenMenu((m) => (m === 'agent' ? null : 'agent'))}
-              aria-haspopup="listbox"
-              aria-expanded={openMenu === 'agent'}
-              className="h-[30px] pl-2 pr-2.5 rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] hover:border-[#2C2C2C] inline-flex items-center gap-2 text-[12.5px] font-medium text-[#ECECEC] transition-colors"
-            >
-              <AgentLogo logo={currentAgent?.logo} size={15} />
-              <span>{currentAgent?.name || 'Pilih Agent'}</span>
-              <ChevronDown size={12} className="text-[#555555]" />
-            </button>
+        <div ref={menuWrapRef} className="pt-2 border-t border-[#161616] flex items-center justify-between gap-2 relative">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+            {/* Segmented Primary Pill: Agent | Model | Effort */}
+            <div className="inline-flex items-center h-[28px] rounded-[7px] bg-[#141414] border border-[#1F1F1F] divide-x divide-[#222222] max-w-full">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'agent' ? null : 'agent'))}
+                aria-haspopup="listbox"
+                aria-expanded={openMenu === 'agent'}
+                title="Pilih Agent"
+                className="h-full pl-2 pr-2 rounded-l-[6px] hover:bg-[#1B1B1B] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#ECECEC] transition-colors shrink-0"
+              >
+                <AgentLogo logo={currentAgent?.logo} size={14} />
+                <span className="max-w-[105px] truncate">{currentAgent?.name || 'Agent'}</span>
+                <ChevronDown size={11} className="text-[#555555]" />
+              </button>
 
-            {/* Model Picker (Auto-fetched from API / Curated CLI) */}
-            <button
-              type="button"
-              onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
-              title="Pilih model dari API/CLI"
-              className="h-[30px] px-2.5 rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] text-[12px] font-mono text-[#CCCCCC] inline-flex items-center gap-1.5 max-w-[165px]"
-            >
-              <Cpu size={12} className="text-[#8E8E8E] shrink-0" />
-              <span className="truncate">{activeModelLabel}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
+                title={`Model: ${activeModelLabel}`}
+                className="h-full px-2 hover:bg-[#1B1B1B] text-[11.5px] font-mono text-[#BDBDBD] hover:text-[#ECECEC] inline-flex items-center gap-1 max-w-[125px] transition-colors"
+              >
+                <Cpu size={11} className="text-[#666666] shrink-0" />
+                <span className="truncate">{activeModelLabel}</span>
+              </button>
 
-            {/* Reasoning Effort Variant (low / medium / high / max) */}
-            <button
-              type="button"
-              onClick={() => setOpenMenu((m) => (m === 'effort' ? null : 'effort'))}
-              title="Ubah reasoning effort (low / medium / high / max)"
-              className="h-[30px] px-2.5 rounded-[7px] bg-[#141414] border border-[#1F1F1F] hover:bg-[#1A1A1A] text-[12px] text-[#ECECEC] inline-flex items-center gap-1.5 capitalize"
-            >
-              <Sliders size={11} className="text-[#8E8E8E]" />
-              <span>{reasoningEffort}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'effort' ? null : 'effort'))}
+                title={`Reasoning effort: ${reasoningEffort}`}
+                className="h-full px-2 rounded-r-[6px] hover:bg-[#1B1B1B] text-[11.5px] text-[#CCCCCC] hover:text-[#ECECEC] inline-flex items-center gap-1 capitalize transition-colors shrink-0"
+              >
+                <Sliders size={11} className="text-[#666666]" />
+                <span>{reasoningEffort}</span>
+              </button>
+            </div>
 
-            {/* Skills Popover */}
+            {/* Subtle Divider */}
+            <span className="hidden sm:inline-block w-[1px] h-3.5 bg-[#1F1F1F] mx-0.5" aria-hidden="true" />
+
+            {/* Compact Context & Tool Controls */}
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'skills' ? null : 'skills'))}
-              className={`h-[30px] px-2 rounded-[7px] border text-[12px] inline-flex items-center gap-1 transition-colors ${
+              title={`Skills aktif: ${activeSkillCount}`}
+              className={`h-[28px] px-2 rounded-[7px] border text-[11.5px] inline-flex items-center gap-1 transition-colors ${
                 activeSkillCount > 0
-                  ? 'bg-[#141414] border-[#1F1F1F] text-[#ECECEC]'
-                  : 'border-transparent text-[#8E8E8E] hover:bg-[#141414] hover:text-[#ECECEC]'
+                  ? 'bg-[#141414] border-[#262626] text-[#ECECEC]'
+                  : 'border-transparent text-[#7A7A7A] hover:bg-[#141414] hover:text-[#ECECEC]'
               }`}
             >
               <BookOpen size={12} />
-              <span>{activeSkillCount > 0 ? activeSkillCount : 'Skills'}</span>
+              {activeSkillCount > 0 && <span className="font-mono text-[10.5px]">{activeSkillCount}</span>}
             </button>
 
-            {/* MCP Popover */}
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'mcp' ? null : 'mcp'))}
-              className={`h-[30px] px-2 rounded-[7px] border text-[12px] inline-flex items-center gap-1 transition-colors ${
+              title={`MCP Servers aktif: ${activeMcpCount}`}
+              className={`h-[28px] px-2 rounded-[7px] border text-[11.5px] inline-flex items-center gap-1 transition-colors ${
                 activeMcpCount > 0
-                  ? 'bg-[#141414] border-[#1F1F1F] text-[#ECECEC]'
-                  : 'border-transparent text-[#8E8E8E] hover:bg-[#141414] hover:text-[#ECECEC]'
+                  ? 'bg-[#141414] border-[#262626] text-[#ECECEC]'
+                  : 'border-transparent text-[#7A7A7A] hover:bg-[#141414] hover:text-[#ECECEC]'
               }`}
             >
               <Plug size={12} />
-              <span>{activeMcpCount > 0 ? activeMcpCount : 'MCP'}</span>
+              {activeMcpCount > 0 && <span className="font-mono text-[10.5px]">{activeMcpCount}</span>}
             </button>
 
-            {/* Permission Mode */}
             <button
               type="button"
               onClick={onCyclePermission}
-              className="h-[30px] px-2 rounded-[7px] border border-transparent hover:bg-[#141414] text-[12px] text-[#8E8E8E] hover:text-[#ECECEC] transition-colors"
+              title={`Mode izin: ${PERM_LABELS[permissionMode]} (klik untuk ganti)`}
+              className="h-[28px] px-2 rounded-[7px] border border-transparent hover:bg-[#141414] text-[11.5px] text-[#7A7A7A] hover:text-[#ECECEC] inline-flex items-center gap-1 transition-colors"
             >
-              {PERM_LABELS[permissionMode]}
+              <Shield size={11} />
+              <span>{PERM_LABELS[permissionMode]}</span>
             </button>
 
-            {/* @diff toggle */}
             <button
               type="button"
               onClick={onToggleDiff}
-              className={`h-[30px] px-2 rounded-[7px] border text-[12px] font-mono transition-colors ${
+              title={includeDiff ? 'Git diff disertakan ke konteks (klik untuk matikan)' : 'Sertakan git diff ke konteks'}
+              className={`h-[28px] px-2 rounded-[7px] border text-[11.5px] font-mono transition-colors ${
                 includeDiff
-                  ? 'bg-[#141414] border-[#1F1F1F] text-[#ECECEC]'
-                  : 'border-transparent text-[#555555] hover:text-[#ECECEC]'
+                  ? 'bg-[#141414] border-[#262626] text-[#ECECEC]'
+                  : 'border-transparent text-[#555555] hover:bg-[#141414] hover:text-[#ECECEC]'
               }`}
             >
               @diff
             </button>
 
-            {/* Image upload button */}
             <input
               ref={fileInputRef}
               type="file"
@@ -462,33 +468,35 @@ export const Composer: React.FC<ComposerProps> = ({
               onClick={() => fileInputRef.current?.click()}
               aria-label="Lampirkan gambar"
               title="Lampirkan / paste gambar"
-              className="w-[30px] h-[30px] rounded-[7px] grid place-items-center text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#141414]"
+              className="w-[28px] h-[28px] rounded-[7px] grid place-items-center text-[#7A7A7A] hover:text-[#ECECEC] hover:bg-[#141414] transition-colors"
             >
-              <ImageIcon size={14} />
+              <ImageIcon size={13} />
             </button>
           </div>
 
-          {/* Send or Stop Button */}
-          {running ? (
-            <button
-              type="button"
-              onClick={onStop}
-              aria-label="Hentikan agent"
-              title="Hentikan proses agent"
-              className="w-[30px] h-[30px] rounded-full bg-[#EDEDED] text-black grid place-items-center hover:opacity-85 transition-opacity"
-            >
-              <Square size={11} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!prompt.trim()}
-              aria-label="Kirim instruksi"
-              className="w-[30px] h-[30px] rounded-full bg-[#EDEDED] text-black grid place-items-center hover:opacity-85 disabled:opacity-30 transition-opacity"
-            >
-              <ArrowUp size={15} strokeWidth={2.4} />
-            </button>
-          )}
+          {/* Send or Stop Button — always anchored on the right */}
+          <div className="shrink-0 self-end">
+            {running ? (
+              <button
+                type="button"
+                onClick={onStop}
+                aria-label="Hentikan agent"
+                title="Hentikan proses agent"
+                className="w-[28px] h-[28px] rounded-full bg-[#EDEDED] text-black grid place-items-center hover:opacity-85 transition-opacity"
+              >
+                <Square size={10} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!prompt.trim()}
+                aria-label="Kirim instruksi"
+                className="w-[28px] h-[28px] rounded-full bg-[#EDEDED] text-black grid place-items-center hover:opacity-85 disabled:opacity-30 transition-opacity"
+              >
+                <ArrowUp size={14} strokeWidth={2.4} />
+              </button>
+            )}
+          </div>
 
           {/* Popover: Agent Picker */}
           {openMenu === 'agent' && (

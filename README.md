@@ -21,20 +21,30 @@ Switchboard is a local-first, agent-agnostic developer workspace that lets you r
 
 ## Quickstart
 
-Requires **Node.js 24+** and **pnpm**.
+Requires **Node.js 22.5+** (Node 24 recommended). No `git clone` required:
 
 ```bash
-git clone https://github.com/iffatazriel/switchboard
-cd switchboard
+# Run instantly inside any repository
+npx switchboard-dev
+
+# Or install globally
+npm install -g switchboard-dev
+switchboard
+```
+
+Options:
+- `npx switchboard-dev --port 4310` — custom port
+- `npx switchboard-dev --cwd /path/to/repo` — open a specific repository
+- `npx switchboard-dev --no-open` — start server without opening browser
+
+All sessions, Skills, MCP configs, Memory, and settings are stored locally in SQLite (`~/.switchboard/agent-hub.sqlite`). Your source code, CLI auth, and API keys stay on your machine.
+
+## Local Development
+
+```bash
 pnpm install
 pnpm dev
 ```
-
-- **Landing Page:** `http://localhost:5173/`
-- **Workspace App:** `http://localhost:5173/app`
-- **Local Daemon API:** `http://127.0.0.1:4310`
-
-All sessions, Skills, MCP configs, Memory, and settings are stored locally in SQLite (`.data/agent-hub.sqlite`). Your source code, CLI auth, and API keys stay on your machine.
 
 ## Architecture
 

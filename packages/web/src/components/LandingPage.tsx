@@ -154,7 +154,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
   });
 
   const t = COPY[lang];
-  const quickstartCmd = 'git clone https://github.com/iffatazriel/switchboard && cd switchboard && pnpm install && pnpm dev';
+  const quickstartCmd = 'npx switchboard-dev';
 
   const handleCopy = async () => {
     try {
@@ -526,13 +526,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp }) => {
                 </button>
               </div>
               <pre className="p-5 font-mono text-[12.5px] leading-[1.85] text-[#D4D4D4] overflow-x-auto">
-{`$ git clone https://github.com/iffatazriel/switchboard
-$ cd switchboard
-$ pnpm install
-$ pnpm dev
+{`# Run instantly in any project directory (no git clone needed)
+$ npx switchboard-dev
 
-[switchboard:server] listening on http://127.0.0.1:4310
-[switchboard:web]    ready on     http://localhost:5173`}
+# Or install globally
+$ npm i -g switchboard-dev
+$ switchboard
+
+  Switchboard — Every coding agent. One obsidian workbench.
+  App URL   : http://localhost:4310/app`}
               </pre>
             </div>
           </div>

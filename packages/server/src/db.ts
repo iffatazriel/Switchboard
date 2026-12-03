@@ -19,7 +19,9 @@ import {
   type Workspace,
 } from './types.js';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.SWITCHBOARD_DATA_DIR
+  ? path.resolve(process.env.SWITCHBOARD_DATA_DIR)
+  : path.resolve(process.cwd(), '.data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_PATH = path.join(DATA_DIR, 'agent-hub.sqlite');
 
@@ -283,7 +285,9 @@ for (const a of BUILTIN_AGENTS) {
 // Ensure at least one real workspace exists (defaults to project root)
 const wsCount = (db.prepare('SELECT COUNT(*) as c FROM workspaces').get() as { c: number }).c;
 if (wsCount === 0) {
-  const defaultPath = path.resolve(process.cwd(), '../..');
+  const defaultPath = process.env.SWITCHBOARD_DEFAULT_WORKSPACE
+    ? path.resolve(process.env.SWITCHBOARD_DEFAULT_WORKSPACE)
+    : path.resolve(process.cwd(), '../..');
   const resolved = fs.existsSync(defaultPath) ? defaultPath : process.cwd();
   const wsId = uid('ws');
   db.prepare('INSERT INTO workspaces (id, name, path, created_at) VALUES (?, ?, ?, ?)').run(

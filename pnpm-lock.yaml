@@ -6,7 +6,17 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      '@hono/node-server':
+        specifier: ^1.14.0
+        version: 1.19.19(hono@4.13.23)
+      hono:
+        specifier: ^4.7.4
+        version: 4.13.23
+      ws:
+        specifier: ^8.18.1
+        version: 8.23.1
 
   packages/server:
     dependencies:

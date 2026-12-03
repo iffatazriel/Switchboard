@@ -2,6 +2,9 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { exec } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
@@ -457,8 +460,52 @@ app.post('/api/terminal/exec', async (c) => {
   }
 });
 
+// Serve bundled production SPA when running via `npx switchboard-dev` or production server
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const candidateWebDirs = [
+  process.env.SWITCHBOARD_WEB_DIR,
+  path.resolve(__dirname, '../web'),
+  path.resolve(__dirname, '../../web/dist'),
+].filter((d): d is string => Boolean(d));
+const STATIC_WEB_DIR = candidateWebDirs.find((d) => fs.existsSync(path.join(d, 'index.html'))) || null;
+
+const MIME_MAP: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+if (STATIC_WEB_DIR) {
+  app.get('*', (c) => {
+    const reqPath = c.req.path;
+    if (reqPath.startsWith('/api/') || reqPath === '/api') {
+      return c.json({ error: 'Not found' }, 404);
+    }
+    const safeRel = reqPath.replace(/^\/+/, '');
+    const candidate = path.resolve(STATIC_WEB_DIR, safeRel);
+    if (safeRel && candidate.startsWith(STATIC_WEB_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      const ext = path.extname(candidate).toLowerCase();
+      return c.body(fs.readFileSync(candidate), 200, {
+        'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
+        'Cache-Control': safeRel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      });
+    }
+    const indexHtml = fs.readFileSync(path.join(STATIC_WEB_DIR, 'index.html'));
+    return c.body(indexHtml, 200, { 'Content-Type': 'text/html; charset=utf-8' });
+  });
+}
+
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => {
-  console.log(`[agent-hub:server] listening on http://127.0.0.1:${PORT}`);
+  console.log(`[switchboard:server] listening on http://127.0.0.1:${PORT}`);
 });
 
 const wssEvents = new WebSocketServer({ noServer: true });

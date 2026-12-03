@@ -24,6 +24,10 @@ import type {
 let tokenPromise: Promise<string> | null = null;
 let cachedToken = '';
 
+export function hasAuthToken(): boolean {
+  return Boolean(cachedToken);
+}
+
 export function wsUrl(pathWithQuery: string): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const sep = pathWithQuery.includes('?') ? '&' : '?';

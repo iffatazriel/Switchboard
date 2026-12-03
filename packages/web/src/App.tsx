@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, GitBranch, Menu, PanelRight, Sparkles } from 'lucide-react';
-import { api, wsUrl } from './api';
+import { api, hasAuthToken, wsUrl } from './api';
 import { AgentLogo } from './components/AgentLogo';
 import {
   AutomationsView,
@@ -506,6 +506,33 @@ export function App() {
 
   if (route === 'landing') {
     return <LandingPage onLaunchApp={() => navigate('app')} />;
+  }
+
+  // Hosted landing (e.g. Vercel) has no local daemon: explain how to run it instead of a broken workspace
+  if (!hasAuthToken()) {
+    return (
+      <div className="min-h-dvh bg-black text-[#ECECEC] grid place-items-center px-6">
+        <div className="max-w-[460px] w-full flex flex-col gap-5 text-center">
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Switchboard runs on your machine</h1>
+          <p className="text-[13.5px] text-[#8E8E8E] leading-relaxed">
+            The workspace talks to a local daemon that drives your coding agents. Start it in any project folder:
+          </p>
+          <code className="px-4 py-3 rounded-[10px] bg-[#0D0D0D] border border-[#1F1F1F] font-mono text-[13px]">
+            npx switchboard-dev
+          </code>
+          <p className="text-[12px] text-[#555555]">
+            It opens <span className="font-mono">http://localhost:4310/app</span> automatically.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('landing')}
+            className="text-[12.5px] text-[#8E8E8E] hover:text-[#ECECEC]"
+          >
+            &lt;- Back to home
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

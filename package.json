@@ -22,8 +22,8 @@
     "workbench"
   ],
   "bin": {
-    "switchboard": "./bin/switchboard.mjs",
-    "switchboard-dev": "./bin/switchboard.mjs"
+    "switchboard": "bin/switchboard.mjs",
+    "switchboard-dev": "bin/switchboard.mjs"
   },
   "files": [
     "bin",

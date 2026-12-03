@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen,
   Brain,
   ChevronDown,
   ChevronRight,
-  Clock,
   Cpu,
   PanelLeft,
-  Plug,
   Plus,
-  Radio,
   Search,
   Settings,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -100,12 +97,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return s.title.toLowerCase().includes(q) || s.branch.toLowerCase().includes(q);
   });
 
-  const configItems: { id: ActiveSection; label: string; icon: React.ReactNode; count?: number; dot?: boolean }[] = [
-    { id: 'skills', label: 'Skills', icon: <BookOpen size={14} />, count: skillsCount },
-    { id: 'mcp', label: 'MCP Servers', icon: <Plug size={14} />, count: mcpCount },
+  const customizeSections: ActiveSection[] = ['skills', 'mcp', 'automations', 'channels'];
+  const configItems: {
+    id: ActiveSection;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+    dot?: boolean;
+    activeFor?: ActiveSection[];
+  }[] = [
+    {
+      id: 'skills',
+      label: 'Customize',
+      icon: <SlidersHorizontal size={14} />,
+      count: skillsCount + mcpCount + automationsCount + channelsCount,
+      activeFor: customizeSections,
+    },
     { id: 'memory', label: 'Memory', icon: <Brain size={14} />, count: memoryCount, dot: pendingLearningsCount > 0 },
-    { id: 'automations', label: 'Automations', icon: <Clock size={14} />, count: automationsCount },
-    { id: 'channels', label: 'Channels', icon: <Radio size={14} />, count: channelsCount },
     { id: 'settings', label: 'Settings', icon: <Settings size={14} /> },
   ];
 
@@ -388,7 +396,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Pinned Bottom Configuration Dock */}
         <div className="shrink-0 border-t border-[#161616] px-2 py-2 flex flex-col gap-0.5 bg-[#060606]">
           {configItems.map((item) => {
-            const active = activeSection === item.id;
+            const active = item.activeFor ? item.activeFor.includes(activeSection) : activeSection === item.id;
             return (
               <button
                 key={item.id}

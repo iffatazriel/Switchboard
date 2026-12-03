@@ -548,10 +548,40 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setActiveSection('session')}
-                className="text-[12.5px] text-[#8E8E8E] hover:text-[#ECECEC]"
+                className="text-[12.5px] text-[#8E8E8E] hover:text-[#ECECEC] shrink-0"
               >
-                &lt;- Kembali ke Sesi
+                &lt;- Sesi
               </button>
+              {['skills', 'mcp', 'automations', 'channels'].includes(activeSection) && (
+                <>
+                  <span className="w-px h-4 bg-[#1F1F1F]" aria-hidden="true" />
+                  <span className="text-[13px] font-semibold text-[#ECECEC] shrink-0">Customize</span>
+                  <div role="tablist" className="inline-flex bg-[#0D0D0D] border border-[#161616] rounded-[8px] p-0.5 overflow-x-auto">
+                    {(
+                      [
+                        ['skills', 'Skills', skills.length],
+                        ['mcp', 'MCP', mcpServers.length],
+                        ['automations', 'Automations', automations.length],
+                        ['channels', 'Channels', channels.length],
+                      ] as [ActiveSection, string, number][]
+                    ).map(([id, label, count]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeSection === id}
+                        onClick={() => setActiveSection(id)}
+                        className={`h-[26px] px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                          activeSection === id ? 'bg-[#1A1A1A] text-[#ECECEC]' : 'text-[#7A7A7A] hover:text-[#ECECEC]'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        <span className="font-mono text-[10px] text-[#555555]">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </header>
           {activeSection === 'automations' ? (

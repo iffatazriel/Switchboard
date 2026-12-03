@@ -6,13 +6,18 @@ import {
   DEFAULT_CAPABILITIES,
   type AgentCapabilities,
   type AgentConfig,
+  type AutomationJob,
+  type ChannelConfig,
+  type ChannelKind,
   type ImageAttachment,
+  type LearningSuggestion,
   type McpServer,
   type MemoryEntry,
   type Message,
   type PermissionMode,
   type PlanItem,
   type ReasoningEffort,
+  type ScheduleKind,
   type Session,
   type Skill,
   type ToolStep,
@@ -126,6 +131,53 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS learning_suggestions (
+    id TEXT PRIMARY KEY,
+    session_id TEXT,
+    workspace_id TEXT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    slug TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS automations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    schedule_kind TEXT NOT NULL DEFAULT 'interval',
+    schedule_expr TEXT NOT NULL DEFAULT '60m',
+    channel_id TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT 'idle',
+    last_output TEXT NOT NULL DEFAULT '',
+    next_run_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    webhook_url TEXT NOT NULL DEFAULT '',
+    bot_token TEXT NOT NULL DEFAULT '',
+    chat_id TEXT NOT NULL DEFAULT '',
+    workspace_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    inbound_enabled INTEGER NOT NULL DEFAULT 0,
+    last_activity_at TEXT,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
   );
 `);
 
@@ -831,4 +883,266 @@ export function setSettings(entries: Record<string, string>): Record<string, str
     stmt.run(k, String(v));
   }
   return getAllSettings();
+}
+
+// Learning Suggestions (Auto-Memory & Auto-Skill)
+function mapLearningRow(r: Record<string, unknown>): LearningSuggestion {
+  return {
+    id: String(r.id),
+    sessionId: r.session_id ? String(r.session_id) : null,
+    workspaceId: r.workspace_id ? String(r.workspace_id) : null,
+    kind: (String(r.kind) === 'skill' ? 'skill' : 'memory') as LearningSuggestion['kind'],
+    title: String(r.title),
+    slug: String(r.slug || ''),
+    description: String(r.description || ''),
+    content: String(r.content),
+    tags: String(r.tags || ''),
+    status: String(r.status || 'pending') as LearningSuggestion['status'],
+    createdAt: String(r.created_at),
+  };
+}
+
+export function listLearningSuggestions(status?: LearningSuggestion['status']): LearningSuggestion[] {
+  const rows = (
+    status
+      ? db.prepare('SELECT * FROM learning_suggestions WHERE status = ? ORDER BY created_at DESC LIMIT 60').all(status)
+      : db.prepare('SELECT * FROM learning_suggestions ORDER BY created_at DESC LIMIT 60').all()
+  ) as Record<string, unknown>[];
+  return rows.map(mapLearningRow);
+}
+
+export function getLearningSuggestion(id: string): LearningSuggestion | null {
+  const r = db.prepare('SELECT * FROM learning_suggestions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? mapLearningRow(r) : null;
+}
+
+export function addLearningSuggestion(input: {
+  sessionId?: string | null;
+  workspaceId?: string | null;
+  kind: 'memory' | 'skill';
+  title: string;
+  slug?: string;
+  description?: string;
+  content: string;
+  tags?: string;
+  status?: LearningSuggestion['status'];
+}): LearningSuggestion {
+  const id = uid('lrn');
+  const createdAt = now();
+  const status = input.status || 'pending';
+  db.prepare(`
+    INSERT INTO learning_suggestions (id, session_id, workspace_id, kind, title, slug, description, content, tags, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    input.sessionId ?? null,
+    input.workspaceId ?? null,
+    input.kind,
+    input.title.trim(),
+    (input.slug || '').trim(),
+    (input.description || '').trim(),
+    input.content.trim(),
+    (input.tags || '').trim(),
+    status,
+    createdAt
+  );
+  return {
+    id,
+    sessionId: input.sessionId ?? null,
+    workspaceId: input.workspaceId ?? null,
+    kind: input.kind,
+    title: input.title.trim(),
+    slug: (input.slug || '').trim(),
+    description: (input.description || '').trim(),
+    content: input.content.trim(),
+    tags: (input.tags || '').trim(),
+    status,
+    createdAt,
+  };
+}
+
+export function updateLearningSuggestionStatus(id: string, status: LearningSuggestion['status']): boolean {
+  return db.prepare('UPDATE learning_suggestions SET status = ? WHERE id = ?').run(status, id).changes > 0;
+}
+
+export function deleteLearningSuggestion(id: string): boolean {
+  return db.prepare('DELETE FROM learning_suggestions WHERE id = ?').run(id).changes > 0;
+}
+
+// Automations (Cron / Interval Scheduler)
+function mapAutomationRow(r: Record<string, unknown>): AutomationJob {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    workspaceId: String(r.workspace_id),
+    agentId: String(r.agent_id),
+    prompt: String(r.prompt),
+    scheduleKind: (String(r.schedule_kind) as ScheduleKind) || 'interval',
+    scheduleExpr: String(r.schedule_expr || '60m'),
+    channelId: r.channel_id ? String(r.channel_id) : null,
+    enabled: Boolean(r.enabled),
+    lastRunAt: r.last_run_at ? String(r.last_run_at) : null,
+    lastStatus: (String(r.last_status || 'idle') as AutomationJob['lastStatus']),
+    lastOutput: String(r.last_output || ''),
+    nextRunAt: r.next_run_at ? String(r.next_run_at) : null,
+    createdAt: String(r.created_at),
+  };
+}
+
+export function listAutomations(): AutomationJob[] {
+  const rows = db.prepare('SELECT * FROM automations ORDER BY created_at DESC').all() as Record<string, unknown>[];
+  return rows.map(mapAutomationRow);
+}
+
+export function getAutomation(id: string): AutomationJob | null {
+  const r = db.prepare('SELECT * FROM automations WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? mapAutomationRow(r) : null;
+}
+
+export function upsertAutomation(
+  input: Partial<AutomationJob> & { name: string; workspaceId: string; agentId: string; prompt: string }
+): AutomationJob {
+  const existing = input.id ? getAutomation(input.id) : null;
+  const id = existing?.id || input.id?.trim() || uid('auto');
+  const createdAt = existing?.createdAt || now();
+  const next: AutomationJob = {
+    id,
+    name: input.name.trim(),
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    prompt: input.prompt.trim(),
+    scheduleKind: input.scheduleKind || existing?.scheduleKind || 'interval',
+    scheduleExpr: (input.scheduleExpr || existing?.scheduleExpr || '60m').trim(),
+    channelId: input.channelId !== undefined ? input.channelId : (existing?.channelId ?? null),
+    enabled: input.enabled ?? existing?.enabled ?? true,
+    lastRunAt: input.lastRunAt !== undefined ? input.lastRunAt : (existing?.lastRunAt ?? null),
+    lastStatus: input.lastStatus || existing?.lastStatus || 'idle',
+    lastOutput: input.lastOutput !== undefined ? input.lastOutput : (existing?.lastOutput || ''),
+    nextRunAt: input.nextRunAt !== undefined ? input.nextRunAt : (existing?.nextRunAt ?? null),
+    createdAt,
+  };
+  db.prepare(`
+    INSERT INTO automations (id, name, workspace_id, agent_id, prompt, schedule_kind, schedule_expr, channel_id, enabled, last_run_at, last_status, last_output, next_run_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      workspace_id = excluded.workspace_id,
+      agent_id = excluded.agent_id,
+      prompt = excluded.prompt,
+      schedule_kind = excluded.schedule_kind,
+      schedule_expr = excluded.schedule_expr,
+      channel_id = excluded.channel_id,
+      enabled = excluded.enabled,
+      last_run_at = excluded.last_run_at,
+      last_status = excluded.last_status,
+      last_output = excluded.last_output,
+      next_run_at = excluded.next_run_at
+  `).run(
+    next.id,
+    next.name,
+    next.workspaceId,
+    next.agentId,
+    next.prompt,
+    next.scheduleKind,
+    next.scheduleExpr,
+    next.channelId,
+    next.enabled ? 1 : 0,
+    next.lastRunAt,
+    next.lastStatus,
+    next.lastOutput,
+    next.nextRunAt,
+    next.createdAt
+  );
+  return next;
+}
+
+export function deleteAutomation(id: string): boolean {
+  return db.prepare('DELETE FROM automations WHERE id = ?').run(id).changes > 0;
+}
+
+// Channels (Telegram / Discord / Slack / Webhook)
+function mapChannelRow(r: Record<string, unknown>): ChannelConfig {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    kind: (String(r.kind) as ChannelKind) || 'webhook',
+    webhookUrl: String(r.webhook_url || ''),
+    botToken: String(r.bot_token || ''),
+    chatId: String(r.chat_id || ''),
+    workspaceId: String(r.workspace_id),
+    agentId: String(r.agent_id),
+    enabled: Boolean(r.enabled),
+    inboundEnabled: Boolean(r.inbound_enabled),
+    lastActivityAt: r.last_activity_at ? String(r.last_activity_at) : null,
+    lastError: String(r.last_error || ''),
+    createdAt: String(r.created_at),
+  };
+}
+
+export function listChannels(): ChannelConfig[] {
+  const rows = db.prepare('SELECT * FROM channels ORDER BY created_at DESC').all() as Record<string, unknown>[];
+  return rows.map(mapChannelRow);
+}
+
+export function getChannel(id: string): ChannelConfig | null {
+  const r = db.prepare('SELECT * FROM channels WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? mapChannelRow(r) : null;
+}
+
+export function upsertChannel(
+  input: Partial<ChannelConfig> & { name: string; kind: ChannelKind; workspaceId: string; agentId: string }
+): ChannelConfig {
+  const existing = input.id ? getChannel(input.id) : null;
+  const id = existing?.id || input.id?.trim() || uid('chn');
+  const createdAt = existing?.createdAt || now();
+  const next: ChannelConfig = {
+    id,
+    name: input.name.trim(),
+    kind: input.kind,
+    webhookUrl: input.webhookUrl !== undefined ? input.webhookUrl.trim() : (existing?.webhookUrl || ''),
+    botToken: input.botToken !== undefined ? input.botToken.trim() : (existing?.botToken || ''),
+    chatId: input.chatId !== undefined ? input.chatId.trim() : (existing?.chatId || ''),
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    enabled: input.enabled ?? existing?.enabled ?? true,
+    inboundEnabled: input.inboundEnabled ?? existing?.inboundEnabled ?? false,
+    lastActivityAt: input.lastActivityAt !== undefined ? input.lastActivityAt : (existing?.lastActivityAt ?? null),
+    lastError: input.lastError !== undefined ? input.lastError : (existing?.lastError || ''),
+    createdAt,
+  };
+  db.prepare(`
+    INSERT INTO channels (id, name, kind, webhook_url, bot_token, chat_id, workspace_id, agent_id, enabled, inbound_enabled, last_activity_at, last_error, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      kind = excluded.kind,
+      webhook_url = excluded.webhook_url,
+      bot_token = excluded.bot_token,
+      chat_id = excluded.chat_id,
+      workspace_id = excluded.workspace_id,
+      agent_id = excluded.agent_id,
+      enabled = excluded.enabled,
+      inbound_enabled = excluded.inbound_enabled,
+      last_activity_at = excluded.last_activity_at,
+      last_error = excluded.last_error
+  `).run(
+    next.id,
+    next.name,
+    next.kind,
+    next.webhookUrl,
+    next.botToken,
+    next.chatId,
+    next.workspaceId,
+    next.agentId,
+    next.enabled ? 1 : 0,
+    next.inboundEnabled ? 1 : 0,
+    next.lastActivityAt,
+    next.lastError,
+    next.createdAt
+  );
+  return next;
+}
+
+export function deleteChannel(id: string): boolean {
+  return db.prepare('DELETE FROM channels WHERE id = ?').run(id).changes > 0;
 }

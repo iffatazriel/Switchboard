@@ -146,4 +146,62 @@ export interface MemoryEntry {
   updatedAt: string;
 }
 
-export type ActiveSection = 'session' | 'skills' | 'mcp' | 'memory' | 'settings';
+export interface LearningSuggestion {
+  id: string;
+  sessionId: string | null;
+  workspaceId: string | null;
+  kind: 'memory' | 'skill';
+  title: string;
+  slug: string;
+  description: string;
+  content: string;
+  tags: string;
+  status: 'pending' | 'accepted' | 'dismissed';
+  createdAt: string;
+}
+
+export interface LearningSettings {
+  autoMemoryEnabled: boolean;
+  autoSkillEnabled: boolean;
+  autoSaveLearnings: boolean;
+}
+
+export type ScheduleKind = 'interval' | 'daily' | 'cron';
+
+export interface AutomationJob {
+  id: string;
+  name: string;
+  workspaceId: string;
+  agentId: string;
+  prompt: string;
+  scheduleKind: ScheduleKind;
+  scheduleExpr: string;
+  channelId: string | null;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastStatus: 'idle' | 'running' | 'ok' | 'error';
+  lastOutput: string;
+  nextRunAt: string | null;
+  createdAt: string;
+}
+
+export type ChannelKind = 'telegram' | 'discord' | 'slack' | 'webhook';
+
+export interface ChannelConfig {
+  id: string;
+  name: string;
+  kind: ChannelKind;
+  webhookUrl: string;
+  botToken: string;
+  hasBotToken?: boolean;
+  chatId: string;
+  workspaceId: string;
+  agentId: string;
+  enabled: boolean;
+  inboundEnabled: boolean;
+  lastActivityAt: string | null;
+  lastError: string;
+  createdAt: string;
+}
+
+export type ActiveSection = 'session' | 'skills' | 'mcp' | 'memory' | 'automations' | 'channels' | 'settings';

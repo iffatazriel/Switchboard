@@ -4,10 +4,12 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  Clock,
   Cpu,
   PanelLeft,
   Plug,
   Plus,
+  Radio,
   Search,
   Settings,
   Trash2,
@@ -31,6 +33,9 @@ interface SidebarProps {
   skillsCount: number;
   mcpCount: number;
   memoryCount: number;
+  automationsCount: number;
+  channelsCount: number;
+  pendingLearningsCount: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onNewSession: () => void;
@@ -57,6 +62,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   skillsCount,
   mcpCount,
   memoryCount,
+  automationsCount,
+  channelsCount,
+  pendingLearningsCount,
   searchQuery,
   onSearchChange,
   onNewSession,
@@ -92,10 +100,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return s.title.toLowerCase().includes(q) || s.branch.toLowerCase().includes(q);
   });
 
-  const configItems: { id: ActiveSection; label: string; icon: React.ReactNode; count?: number }[] = [
+  const configItems: { id: ActiveSection; label: string; icon: React.ReactNode; count?: number; dot?: boolean }[] = [
     { id: 'skills', label: 'Skills', icon: <BookOpen size={14} />, count: skillsCount },
     { id: 'mcp', label: 'MCP Servers', icon: <Plug size={14} />, count: mcpCount },
-    { id: 'memory', label: 'Memory', icon: <Brain size={14} />, count: memoryCount },
+    { id: 'memory', label: 'Memory', icon: <Brain size={14} />, count: memoryCount, dot: pendingLearningsCount > 0 },
+    { id: 'automations', label: 'Automations', icon: <Clock size={14} />, count: automationsCount },
+    { id: 'channels', label: 'Channels', icon: <Radio size={14} />, count: channelsCount },
     { id: 'settings', label: 'Settings', icon: <Settings size={14} /> },
   ];
 
@@ -403,6 +413,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {!collapsed && (
                   <>
                     <span className="flex-1 text-[12.5px] truncate">{item.label}</span>
+                    {item.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#ECECEC] shrink-0" title="Ada usulan Auto-Memory / Auto-Skill baru" />}
                     {item.count !== undefined && (
                       <span className="font-mono text-[10.5px] text-[#555555]">{item.count}</span>
                     )}

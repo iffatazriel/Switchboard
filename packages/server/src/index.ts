@@ -13,6 +13,9 @@ import {
   addWorkspace,
   createSession,
   deleteAgent,
+  deleteAutomation,
+  deleteChannel,
+  deleteLearningSuggestion,
   deleteMcpServer,
   deleteMemoryEntry,
   deletePlanItem,
@@ -20,9 +23,13 @@ import {
   deleteSkill,
   getAgent,
   getAllSettings,
+  getChannel,
   getSession,
   getWorkspace,
   listAgents,
+  listAutomations,
+  listChannels,
+  listLearningSuggestions,
   listMcpServers,
   listMemoryEntries,
   listMessages,
@@ -34,10 +41,20 @@ import {
   togglePlanItem,
   updateSession,
   upsertAgent,
+  upsertAutomation,
+  upsertChannel,
   upsertMcpServer,
   upsertMemoryEntry,
   upsertSkill,
 } from './db.js';
+import {
+  acceptLearningSuggestion,
+  dismissLearningSuggestion,
+  extractLearningsFromSession,
+  getLearningSettings,
+} from './learning.js';
+import { computeNextRunAt, runAutomationNow, startAutomationScheduler } from './automations.js';
+import { handleInboundChannelMessage, startChannelPolling, testChannel } from './channels.js';
 import {
   commitChanges,
   createGitWorktree,
@@ -272,10 +289,19 @@ app.post('/api/sessions/:id/run', async (c) => {
     cliLog: result.cliLog,
   });
 
+  let newLearnings: ReturnType<typeof extractLearningsFromSession>['created'] = [];
+  try {
+    const learned = extractLearningsFromSession(sessionId);
+    newLearnings = learned.created;
+  } catch {
+    // non-fatal learning loop
+  }
+
   return c.json({
     session: getSession(sessionId),
     userMessage: userMsg,
     agentMessage: agentMsg,
+    learnings: newLearnings,
   });
 });
 
@@ -388,6 +414,107 @@ app.post('/api/settings', async (c) => {
   const body = await c.req.json<Record<string, string>>();
   return c.json(setSettings(body));
 });
+
+// Auto-Memory & Auto-Skill Learning Loop
+app.get('/api/learning/settings', (c) => c.json(getLearningSettings()));
+app.post('/api/learning/settings', async (c) => {
+  const body = await c.req.json<{
+    autoMemoryEnabled?: boolean;
+    autoSkillEnabled?: boolean;
+    autoSaveLearnings?: boolean;
+  }>();
+  const patch: Record<string, string> = {};
+  if (typeof body.autoMemoryEnabled === 'boolean') patch.autoMemoryEnabled = String(body.autoMemoryEnabled);
+  if (typeof body.autoSkillEnabled === 'boolean') patch.autoSkillEnabled = String(body.autoSkillEnabled);
+  if (typeof body.autoSaveLearnings === 'boolean') patch.autoSaveLearnings = String(body.autoSaveLearnings);
+  setSettings(patch);
+  return c.json(getLearningSettings());
+});
+app.get('/api/learning/suggestions', (c) => {
+  const status = c.req.query('status') as 'pending' | 'accepted' | 'dismissed' | undefined;
+  return c.json(listLearningSuggestions(status));
+});
+app.post('/api/sessions/:id/learn', (c) => {
+  const result = extractLearningsFromSession(c.req.param('id'), { force: true });
+  return c.json(result);
+});
+app.post('/api/learning/suggestions/:id/accept', (c) => {
+  return c.json(acceptLearningSuggestion(c.req.param('id')));
+});
+app.post('/api/learning/suggestions/:id/dismiss', (c) => {
+  return c.json({ ok: dismissLearningSuggestion(c.req.param('id')) });
+});
+app.delete('/api/learning/suggestions/:id', (c) => {
+  return c.json({ ok: deleteLearningSuggestion(c.req.param('id')) });
+});
+
+// Automations (Cron / Interval Scheduler)
+app.get('/api/automations', (c) => c.json(listAutomations()));
+app.post('/api/automations', async (c) => {
+  const body = await c.req.json();
+  if (!body.name || !body.prompt) return c.json({ error: 'name & prompt wajib diisi' }, 400);
+  const wsId = body.workspaceId || listWorkspaces()[0]?.id || '';
+  const agId = body.agentId || listAgents()[0]?.id || 'claude-cli';
+  const scheduleKind = body.scheduleKind || 'interval';
+  const scheduleExpr = body.scheduleExpr || '60m';
+  const saved = upsertAutomation({
+    ...body,
+    workspaceId: wsId,
+    agentId: agId,
+    scheduleKind,
+    scheduleExpr,
+    nextRunAt: computeNextRunAt(scheduleKind, scheduleExpr),
+  });
+  return c.json(saved);
+});
+app.post('/api/automations/:id/run', async (c) => {
+  const res = await runAutomationNow(c.req.param('id'), broadcast);
+  return c.json(res, res.ok ? 200 : 400);
+});
+app.delete('/api/automations/:id', (c) => c.json({ ok: deleteAutomation(c.req.param('id')) }));
+
+// Channels Gateway (Telegram, Discord, Slack, Webhook)
+app.get('/api/channels', (c) => {
+  return c.json(
+    listChannels().map((ch) => ({
+      ...ch,
+      hasBotToken: Boolean(ch.botToken),
+      botToken: ch.botToken ? '••••••••' : '',
+    }))
+  );
+});
+app.post('/api/channels', async (c) => {
+  const body = await c.req.json();
+  if (!body.name || !body.kind) return c.json({ error: 'name & kind wajib diisi' }, 400);
+  if (body.botToken === '••••••••') delete body.botToken;
+  const wsId = body.workspaceId || listWorkspaces()[0]?.id || '';
+  const agId = body.agentId || listAgents()[0]?.id || 'claude-cli';
+  const saved = upsertChannel({
+    ...body,
+    workspaceId: wsId,
+    agentId: agId,
+  });
+  return c.json({
+    ...saved,
+    hasBotToken: Boolean(saved.botToken),
+    botToken: saved.botToken ? '••••••••' : '',
+  });
+});
+app.post('/api/channels/:id/test', async (c) => {
+  const res = await testChannel(c.req.param('id'));
+  return c.json(res, res.ok ? 200 : 400);
+});
+app.post('/api/channels/:id/inbound', async (c) => {
+  const ch = getChannel(c.req.param('id'));
+  if (!ch) return c.json({ ok: false, error: 'Channel tidak ditemukan' }, 404);
+  if (!ch.enabled) return c.json({ ok: false, error: 'Channel sedang nonaktif' }, 400);
+  const body = await c.req.json<{ prompt?: string; text?: string; sender?: string }>();
+  const text = (body.prompt || body.text || '').trim();
+  if (!text) return c.json({ ok: false, error: 'prompt/text wajib diisi' }, 400);
+  const res = await handleInboundChannelMessage(ch, text, broadcast, body.sender);
+  return c.json(res, res.ok ? 200 : 400);
+});
+app.delete('/api/channels/:id', (c) => c.json({ ok: deleteChannel(c.req.param('id')) }));
 
 function resolveWorkingDir(workspaceId?: string, sessionId?: string): string | null {
   if (sessionId) {
@@ -507,6 +634,10 @@ if (STATIC_WEB_DIR) {
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => {
   console.log(`[switchboard:server] listening on http://127.0.0.1:${PORT}`);
 });
+
+// Start background Automation Scheduler & Telegram Channel Poller
+startAutomationScheduler(broadcast);
+startChannelPolling(broadcast);
 
 const wssEvents = new WebSocketServer({ noServer: true });
 wssEvents.on('connection', (ws) => {

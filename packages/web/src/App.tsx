@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, GitBranch, Menu, PanelRight } from 'lucide-react';
+import { ArrowRightLeft, GitBranch, Menu, PanelRight, Sparkles } from 'lucide-react';
 import { api } from './api';
 import { AgentLogo } from './components/AgentLogo';
+import {
+  AutomationsView,
+  ChannelsView,
+  LearningLoopPanel,
+} from './components/AutomationsChannelsViews';
 import { Composer } from './components/Composer';
 import { ConfigViews } from './components/ConfigViews';
 import { LandingPage } from './components/LandingPage';
@@ -11,7 +16,11 @@ import { Workbench } from './components/Workbench';
 import type {
   ActiveSection,
   AgentConfig,
+  AutomationJob,
+  ChannelConfig,
   ImageAttachment,
+  LearningSettings,
+  LearningSuggestion,
   McpServer,
   MemoryEntry,
   Message,
@@ -103,6 +112,15 @@ export function App() {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
+  const [automations, setAutomations] = useState<AutomationJob[]>([]);
+  const [channels, setChannels] = useState<ChannelConfig[]>([]);
+  const [learningSuggestions, setLearningSuggestions] = useState<LearningSuggestion[]>([]);
+  const [learningSettings, setLearningSettings] = useState<LearningSettings>({
+    autoMemoryEnabled: true,
+    autoSkillEnabled: true,
+    autoSaveLearnings: false,
+  });
+  const [extractingLearn, setExtractingLearn] = useState(false);
 
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
@@ -127,17 +145,25 @@ export function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [wsList, agList, skList, mcpList] = await Promise.all([
+      const [wsList, agList, skList, mcpList, autoList, chList, lrnList, lrnSettings] = await Promise.all([
         api.listWorkspaces(),
         api.listAgents(),
         api.listSkills(),
         api.listMcp(),
+        api.listAutomations(),
+        api.listChannels(),
+        api.listLearningSuggestions(),
+        api.getLearningSettings(),
       ]);
       setDaemonOnline(true);
       setWorkspaces(wsList);
       setAgents(agList);
       setSkills(skList);
       setMcpServers(mcpList);
+      setAutomations(autoList);
+      setChannels(chList);
+      setLearningSuggestions(lrnList);
+      setLearningSettings(lrnSettings);
 
       const targetWsId = activeWorkspaceId && wsList.some((w) => w.id === activeWorkspaceId)
         ? activeWorkspaceId
@@ -351,6 +377,7 @@ export function App() {
       });
       setSessions((prev) => prev.map((s) => (s.id === res.session.id ? res.session : s)));
       setMessages((prev) => [...prev, res.userMessage, res.agentMessage]);
+      api.listLearningSuggestions().then(setLearningSuggestions).catch(() => {});
     } finally {
       setRunning(false);
       setStreaming(null);
@@ -461,6 +488,9 @@ export function App() {
         skillsCount={skills.length}
         mcpCount={mcpServers.length}
         memoryCount={memories.length}
+        automationsCount={automations.length}
+        channelsCount={channels.length}
+        pendingLearningsCount={learningSuggestions.filter((s) => s.status === 'pending').length}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onNewSession={handleNewSession}
@@ -524,17 +554,50 @@ export function App() {
               </button>
             </div>
           </header>
-          <ConfigViews
-            section={activeSection}
-            workspaces={workspaces}
-            activeWorkspace={activeWorkspace}
-            onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
-            agents={agents}
-            skills={skills}
-            mcpServers={mcpServers}
-            memories={memories}
-            onRefreshAll={refreshAll}
-          />
+          {activeSection === 'automations' ? (
+            <AutomationsView
+              automations={automations}
+              workspaces={workspaces}
+              activeWorkspace={activeWorkspace}
+              agents={agents}
+              channels={channels}
+              onRefresh={refreshAll}
+            />
+          ) : activeSection === 'channels' ? (
+            <ChannelsView
+              channels={channels}
+              workspaces={workspaces}
+              activeWorkspace={activeWorkspace}
+              agents={agents}
+              onRefresh={refreshAll}
+            />
+          ) : (
+            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+              {(activeSection === 'memory' || activeSection === 'skills') && (
+                <div className="px-6 pt-6">
+                  <div className="max-w-[780px] mx-auto">
+                    <LearningLoopPanel
+                      settings={learningSettings}
+                      suggestions={learningSuggestions}
+                      filterKind={activeSection === 'memory' ? 'memory' : 'skill'}
+                      onRefresh={refreshAll}
+                    />
+                  </div>
+                </div>
+              )}
+              <ConfigViews
+                section={activeSection}
+                workspaces={workspaces}
+                activeWorkspace={activeWorkspace}
+                onSelectWorkspace={(id) => setActiveWorkspaceId(id)}
+                agents={agents}
+                skills={skills}
+                mcpServers={mcpServers}
+                memories={memories}
+                onRefreshAll={refreshAll}
+              />
+            </div>
+          )}
         </main>
       ) : (
         <main className="flex-1 flex min-w-0 min-h-0">
@@ -629,6 +692,29 @@ export function App() {
                     CLI
                   </button>
                 </div>
+
+                {/* Manual Auto-Memory / Auto-Skill Extraction */}
+                {activeSession && messages.length >= 2 && (
+                  <button
+                    type="button"
+                    disabled={extractingLearn}
+                    onClick={async () => {
+                      setExtractingLearn(true);
+                      try {
+                        await api.extractSessionLearnings(activeSession.id);
+                        await refreshAll();
+                        setActiveSection('memory');
+                      } finally {
+                        setExtractingLearn(false);
+                      }
+                    }}
+                    title="Ekstrak Auto-Memory & Auto-Skill dari sesi ini"
+                    className="h-[30px] px-2 rounded-[7px] text-[#8E8E8E] hover:text-[#ECECEC] hover:bg-[#141414] inline-flex items-center gap-1.5 text-[12px] transition-colors disabled:opacity-40"
+                  >
+                    <Sparkles size={13} />
+                    <span className="hidden xl:inline">{extractingLearn ? 'Ekstrak...' : 'Pelajari'}</span>
+                  </button>
+                )}
 
                 {/* Handoff Dropdown */}
                 <div ref={handoffRef} className="relative">

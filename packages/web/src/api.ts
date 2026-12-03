@@ -1,6 +1,10 @@
 import type {
   AgentConfig,
+  AutomationJob,
+  ChannelConfig,
   ImageAttachment,
+  LearningSettings,
+  LearningSuggestion,
   McpServer,
   MemoryEntry,
   Message,
@@ -153,4 +157,40 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ workspaceId, sessionId: sessionId || undefined, command }),
     }),
+
+  // Auto-Memory & Auto-Skill Learning Loop
+  getLearningSettings: () => req<LearningSettings>('/api/learning/settings'),
+  saveLearningSettings: (patch: Partial<LearningSettings>) =>
+    req<LearningSettings>('/api/learning/settings', { method: 'POST', body: JSON.stringify(patch) }),
+  listLearningSuggestions: (status?: 'pending' | 'accepted' | 'dismissed') =>
+    req<LearningSuggestion[]>(
+      status ? `/api/learning/suggestions?status=${encodeURIComponent(status)}` : '/api/learning/suggestions'
+    ),
+  extractSessionLearnings: (sessionId: string) =>
+    req<{ created: LearningSuggestion[] }>(`/api/sessions/${sessionId}/learn`, { method: 'POST' }),
+  acceptLearningSuggestion: (id: string) =>
+    req<{ ok: boolean; memory?: MemoryEntry; skill?: Skill }>(`/api/learning/suggestions/${id}/accept`, {
+      method: 'POST',
+    }),
+  dismissLearningSuggestion: (id: string) =>
+    req<{ ok: boolean }>(`/api/learning/suggestions/${id}/dismiss`, { method: 'POST' }),
+
+  // Automations
+  listAutomations: () => req<AutomationJob[]>('/api/automations'),
+  saveAutomation: (job: Partial<AutomationJob> & { name: string; prompt: string }) =>
+    req<AutomationJob>('/api/automations', { method: 'POST', body: JSON.stringify(job) }),
+  runAutomationNow: (id: string) =>
+    req<{ ok: boolean; job?: AutomationJob; output?: string; delivered?: boolean; error?: string }>(
+      `/api/automations/${id}/run`,
+      { method: 'POST' }
+    ),
+  deleteAutomation: (id: string) => req<{ ok: boolean }>(`/api/automations/${id}`, { method: 'DELETE' }),
+
+  // Channels
+  listChannels: () => req<ChannelConfig[]>('/api/channels'),
+  saveChannel: (ch: Partial<ChannelConfig> & { name: string; kind: ChannelConfig['kind'] }) =>
+    req<ChannelConfig>('/api/channels', { method: 'POST', body: JSON.stringify(ch) }),
+  testChannel: (id: string) =>
+    req<{ ok: boolean; error?: string }>(`/api/channels/${id}/test`, { method: 'POST' }),
+  deleteChannel: (id: string) => req<{ ok: boolean }>(`/api/channels/${id}`, { method: 'DELETE' }),
 };
